@@ -31,7 +31,7 @@
 <details class="card" data-key="f-view"><summary>View</summary><div class="card-body">
  <div class="hint">Drag the map to pan &middot; wheel to zoom &middot; double-click to reset</div>
   <div class="grid2">
-  <label class="sl" data-tip="Zoom into the map. The mouse wheel zooms around the pointer, dragging the map pans it, a double-click resets the view."><span>Zoom <output id="zoomOut"></output></span><input id="zoom" type="range" min="0.5" max="4" step="0.05" value="1" data-u="&times;"></label>
+  <label class="sl" data-tip="Zoom into the map. The mouse wheel zooms around the pointer, dragging the map pans it, a double-click resets the view."><span>Zoom <output id="zoomOut"></output></span><input id="zoom" type="range" min="0.2" max="4" step="0.01" value="1" data-u="&times;"></label>
   <label class="sl" data-tip="Distance between the points where the density is evaluated. Smaller = smoother contours, but the calculation time grows with 1/spacing²."><span>Grid spacing <output id="gstepOut"></output></span><input id="gstep" type="range" min="0.02" max="0.15" step="0.01" value="0.05" data-u=" &Aring;"></label>
  <div class="opts">
   <label class="switch" data-tip="Show or hide the atoms and bonds lying in the section plane (within the atom slab)."><input type="checkbox" id="showAtoms" checked><span>Atoms &amp; bonds</span></label>
@@ -99,7 +99,7 @@
 </div></details>
 <details class="card" data-key="p-view"><summary>View</summary><div class="card-body">
   <div class="hint">Drag to pan &middot; wheel to zoom &middot; double-click to reset</div>
-  <label class="sl"><span>Zoom <output id="pzoomOut"></output></span><input id="pzoom" type="range" min="0.5" max="6" step="0.05" value="1" data-u="&times;"></label>
+  <label class="sl"><span>Zoom <output id="pzoomOut"></output></span><input id="pzoom" type="range" min="0.2" max="6" step="0.01" value="1" data-u="&times;"></label>
   <label class="sl" data-tip="Distance between the points where the map is evaluated."><span>Grid spacing <output id="pgstepOut"></output></span><input id="pgstep" type="range" min="0.03" max="0.2" step="0.01" value="0.06" data-u=" &Aring;"></label>
   <div class="opts">
    <label class="switch"><input type="checkbox" id="pshowLegend" checked><span>Legend</span></label>
@@ -111,7 +111,7 @@
 <details class="card" data-key="p-vectors" open><summary>Interatomic vectors</summary><div class="card-body">
   <label class="switch" data-tip="Marks where the atoms of the CIF should put Patterson peaks: for every pair of atoms, including all symmetry images, the vector between them is drawn if it lies within 0.4 Å of the section. Ring size grows with Z×Z, so heavy-atom vectors stand out. Purple: vector between an atom and its own symmetry image (these lie on the Harker elements). Blue-green: all other vectors. Dashed: involves an atom that is not in the model yet (Fourier tab). Hover a ring to see the atom pair."><input type="checkbox" id="pshowV" checked><span>Show vectors</span></label>
   <div style="margin-top:.6rem" data-tip="Which atom pairs are used. The model is the partial model of the Model card (Fourier tab); with Simulate refinement switched off all atoms count as in the model."><select id="pvsrc"><option value="all">All atoms</option><option value="model">Atoms in the model only</option><option value="missing">Only vectors with a missing atom</option></select></div>
-  <label class="sl" data-tip="Hides weak vectors. 100 % = the strongest vector (usually heavy atom with its own image). Lower it to see the vectors of lighter atoms too."><span>Min. weight <output id="pvminOut"></output></span><input id="pvmin" type="range" min="0" max="100" step="1" value="15" data-u=" %"></label>
+  <label class="sl" data-tip="Hides weak vectors. 100 % = the strongest vector (usually heavy atom with its own image). Lower it to see the vectors of lighter atoms too."><span>Min. weight <output id="pvminOut"></output></span><input id="pvmin" type="range" min="0" max="100" step="1" value="50" data-u=" %"></label>
 </div></details>
 <details class="card" data-key="p-profile"><summary>Profile</summary><div class="card-body">
   <div class="hint">Shift + drag on the map from peak to peak. The ends snap to the vector rings and to the origin peaks. Along a cell axis the strip has a second axis in fractional coordinates, so you can read a coordinate off a Harker line.</div>

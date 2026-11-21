@@ -151,27 +151,42 @@ function cub(A,ix,iy,iz,w0,w1,w2){let s=0;for(let c=0;c<4;c++)for(let d=0;d<4;d+
 function tri(A,x0,x1,y0,y1,z0,z1,fx,fy,fz){
   const a=A[z0+y0+x0]*(1-fx)+A[z0+y0+x1]*fx,b=A[z0+y1+x0]*(1-fx)+A[z0+y1+x1]*fx,c=A[z1+y0+x0]*(1-fx)+A[z1+y0+x1]*fx,d=A[z1+y1+x0]*(1-fx)+A[z1+y1+x1]*fx;
   return(a*(1-fy)+b*fy)*(1-fz)+(c*(1-fy)+d*fy)*fz;}
+// ---- map views: the same Å scale along u and v, but the canvas follows the shape of its box (not always square).
+// ext = half the extent along the SHORTER side of the canvas; the longer side shows correspondingly more.
+const MAP_BASE=800,MAP_MAXA=3; // canvas pixels along the short side; largest aspect ratio
+function fitCanvas(c){ // match the drawing buffer to the shape of the CSS box; true when it changed (the canvas is then blank)
+  const r=c.getBoundingClientRect();if(!(r.width>0&&r.height>0))return false;
+  const a=Math.min(MAP_MAXA,Math.max(1/MAP_MAXA,r.width/r.height)),W=Math.round(MAP_BASE*Math.max(1,a)),H=Math.round(MAP_BASE*Math.max(1,1/a));
+  if(c.width===W&&c.height===H)return false;c.width=W;c.height=H;return true;}
+function mapExt(c,ext){const m=Math.min(c.width,c.height);return[ext*c.width/m,ext*c.height/m];} // half extents along u and v (Å)
+function evUV(c,e,ext){ // pointer position -> section coordinates u, v (Å, centre = 0)
+  const r=c.getBoundingClientRect();if(!r.width||!r.height)return{u:0,v:0};
+  const bx=(e.clientX-r.left)/r.width*c.width,by=(e.clientY-r.top)/r.height*c.height,S=Math.min(c.width,c.height)/(2*ext);
+  return{u:(bx-c.width/2)/S,v:(c.height/2-by)/S};}
 // cut a section out of the 3D grid: tricubic when idle, trilinear (fast=true) while dragging; no per-pixel allocations
+// ext: half extent (square) or [half extent along u, along v]; the grid step is the same in both directions
 function samplePlane(m,vol,fr,ext,step,type,c0=0,fast=false){
-  const n=Math.round(2*ext/step)+1,gs=2*ext/(n-1),[N1,N2,N3]=vol.N,g=new Float32Array(n*n),[w0,w1,w2]=wb,FO=vol.fo,FC=vol.fc;
+  const[Eu,Ev]=typeof ext==='number'?[ext,ext]:ext,es=Math.min(Eu,Ev),ns=Math.round(2*es/step)+1,gs=2*es/(ns-1);
+  const nu=Math.ceil(2*Eu/gs-1e-9)+1,nv=Math.ceil(2*Ev/gs-1e-9)+1,eu=(nu-1)*gs/2,ev=(nv-1)*gs/2; // the grid covers the whole view
+  const[N1,N2,N3]=vol.N,g=new Float32Array(nu*nv),[w0,w1,w2]=wb,FO=vol.fo,FC=vol.fc;
   const o=mv(m.Mi,fr.o),e1=mv(m.Mi,fr.e1),e2=mv(m.Mi,fr.e2),ix=new Int32Array(4),iy=new Int32Array(4),iz=new Int32Array(4);
   const md=(a,b)=>{a%=b;return a<0?a+b:a;},dif=type==='diff',two=type==='2fofc',fo=type.startsWith('fo'),NN=N1*N2; // two: 2Fo-Fc = 2*(Fo map) - (Fc map)
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const u=-ext+i*gs,v=-ext+j*gs,p0=(o[0]+u*e1[0]+v*e2[0])*N1,p1=(o[1]+u*e1[1]+v*e2[1])*N2,p2=(o[2]+u*e1[2]+v*e2[2])*N3;
+  for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){
+    const u=-eu+i*gs,v=-ev+j*gs,p0=(o[0]+u*e1[0]+v*e2[0])*N1,p1=(o[1]+u*e1[1]+v*e2[1])*N2,p2=(o[2]+u*e1[2]+v*e2[2])*N3;
     const b0=Math.floor(p0),b1=Math.floor(p1),b2=Math.floor(p2);let val;
     if(fast){const x0=md(b0,N1),x1=md(b0+1,N1),y0=md(b1,N2)*N1,y1=md(b1+1,N2)*N1,z0=md(b2,N3)*NN,z1=md(b2+1,N3)*NN,fx=p0-b0,fy=p1-b1,fz=p2-b2;
       val=dif?tri(FO,x0,x1,y0,y1,z0,z1,fx,fy,fz)-tri(FC,x0,x1,y0,y1,z0,z1,fx,fy,fz):two?2*tri(FO,x0,x1,y0,y1,z0,z1,fx,fy,fz)-tri(FC,x0,x1,y0,y1,z0,z1,fx,fy,fz):tri(fo?FO:FC,x0,x1,y0,y1,z0,z1,fx,fy,fz);}
     else{cubInto(p0-b0,w0);cubInto(p1-b1,w1);cubInto(p2-b2,w2);
       for(let a=0;a<4;a++){ix[a]=md(b0+a-1,N1);iy[a]=md(b1+a-1,N2)*N1;iz[a]=md(b2+a-1,N3)*NN;}
       val=dif?cub(FO,ix,iy,iz,w0,w1,w2)-cub(FC,ix,iy,iz,w0,w1,w2):two?2*cub(FO,ix,iy,iz,w0,w1,w2)-cub(FC,ix,iy,iz,w0,w1,w2):cub(fo?FO:FC,ix,iy,iz,w0,w1,w2);}
-    g[j*n+i]=val+c0;}
-  return{g,n,gs};
+    g[j*nu+i]=val+c0;}
+  return{g,n:nu,nu,nv,gs,eu,ev};
 }
 // all contour levels k0..k1 (step cs) in one pass; segments are collected in 3 flat buffers (positive, negative, zero)
-// so that only three canvas strokes are needed: returns [{a:Float32Array,n}, ...]
-function contourAll(g,n,cs,k0,k1){
+// so that only three canvas strokes are needed: returns [{a:Float32Array,n}, ...]; n = row length, nv = number of rows
+function contourAll(g,n,cs,k0,k1,nv=n){
   const B=[0,1,2].map(()=>({a:new Float32Array(4096),n:0})),P=new Float64Array(8);
-  for(let j=0;j<n-1;j++)for(let i=0;i<n-1;i++){
+  for(let j=0;j<nv-1;j++)for(let i=0;i<n-1;i++){
     const a=g[j*n+i],b=g[j*n+i+1],c=g[(j+1)*n+i+1],d=g[(j+1)*n+i];
     let lo=a,hi=a;if(b<lo)lo=b;if(b>hi)hi=b;if(c<lo)lo=c;if(c>hi)hi=c;if(d<lo)lo=d;if(d>hi)hi=d;
     const ka=Math.max(k0,Math.ceil(lo/cs)),kb=Math.min(k1,Math.floor(hi/cs));

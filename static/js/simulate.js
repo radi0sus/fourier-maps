@@ -126,7 +126,7 @@ cv.addEventListener('pointerup',e=>{
   if(!SIM.on||!dn||!last||dn.b>0||e.metaKey||e.ctrlKey||e.altKey)return; // Cmd/Ctrl/Alt + click picks atoms for the plane (orient.js)
   const moved=Math.hypot(e.clientX-dn.x,e.clientY-dn.y);dn=null;if(moved>4)return;
   const r=cv.getBoundingClientRect();if(!r.width)return;
-  const ext=last[2],u=-ext+(e.clientX-r.left)/r.width*2*ext,v=ext-(e.clientY-r.top)/r.height*2*ext,add=!e.shiftKey,sl=+$('slab').value||0.4;
+  const{u,v}=evUV(cv,e,last[2]),add=!e.shiftKey,sl=+$('slab').value||0.4;
   let best=null,bd=add?0.9:0.8; // score = distance within the plane + a small penalty for the height above/below it
   for(const a of last[3]){if(SIM.sel.has(a.lab)===add)continue;if(!add&&Math.abs(a.dz)>=sl)continue; // atoms of the model are removed only when drawn
     const d=Math.hypot(a.u-u,a.v-v)+(add?0.25*Math.abs(a.dz):0);if(d<bd){bd=d;best=a;}}

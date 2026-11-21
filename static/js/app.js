@@ -46,11 +46,12 @@ function computeVolume(){vol=density3D(model,volTerms(model,window.simPrep?simPr
 function render(){
   if(!vol)return;
   try{
-    const fast=drag||quick,ext=4/(+$('zoom').value||1),step=Math.max(+$('gstep').value,2*(4/(+$('zoom').value||1))/((fast?121:241)-1)),cs=+$('cstep').value,type=$('type').value,F=f000(model);
+    fitCanvas(cv);
+    const fast=drag||quick,ext=4/(+$('zoom').value||1),E=mapExt(cv,ext),step=Math.max(+$('gstep').value,2*(4/(+$('zoom').value||1))/((fast?121:241)-1)),cs=+$('cstep').value,type=$('type').value,F=f000(model);
     const lab3=['a1','a2','a3'].map(i=>$(i).value),fr=window.orientFrame?orientFrame(model,lab3,+$('off').value||0):planeFrame(model,lab3,+$('off').value||0); // orientFrame: plane through the atoms, optionally turned (orient.js)
     fr.o=fr.o.map((v,i)=>v+view.x*fr.e1[i]+view.y*fr.e2[i]); // pan: shifts the centre of the section within its plane
-    const mp=samplePlane(model,vol,fr,ext,step,type,type.endsWith('_abs')?F.v/model.V:0,fast);
-    last=[mp,cs,ext,overlay(model,fr,ext,Math.max(+$('slab').value||0.4,window.simGhosts&&simGhosts()?1.2:0)),type,fr];$('png').disabled=false;$('cpng').disabled=false;
+    const mp=samplePlane(model,vol,fr,E,step,type,type.endsWith('_abs')?F.v/model.V:0,fast);
+    last=[mp,cs,ext,overlay(model,fr,Math.max(...E),Math.max(+$('slab').value||0.4,window.simGhosts&&simGhosts()?1.2:0)),type,fr];$('png').disabled=false;$('cpng').disabled=false;
     if(window.profileUpdate)profileUpdate();
     $('info').textContent=baseInfo+'\n'+draw(...last)+(type.endsWith('_abs')?`\nF000 = ${F.v.toFixed(1)} e (${F.src}) -> +${(F.v/model.V).toFixed(3)} e/Å³ added`:'')+(window.simInfo?simInfo():'')+(window.orientInfo?orientInfo():'')+(window.profileInfo?profileInfo():'');
   }catch(err){$('info').textContent='Error: '+err.message;}
@@ -60,19 +61,19 @@ const live=()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=fal
 $('dmin').addEventListener('input',()=>{clearTimeout(dTimer);dTimer=setTimeout(()=>{if(!model)return;computeVolume();render();},150);});
 function draw(mp,cs,ext,atoms,type){
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg'),bg=css.getPropertyValue('--bg'),mut=css.getPropertyValue('--mut');
-  const W=cv.width,sx=i=>i/(mp.n-1)*W,sy=j=>W-j/(mp.n-1)*W,ux=u=>(u+ext)/(2*ext)*W,vy=v=>W-(v+ext)/(2*ext)*W;
-  ctx.fillStyle=bg;ctx.fillRect(0,0,W,W);
+  const W=cv.width,H=cv.height,S=Math.min(W,H)/(2*ext),ux=u=>W/2+u*S,vy=v=>H/2-v*S,sx=i=>ux(-mp.eu+i*mp.gs),sy=j=>vy(-mp.ev+j*mp.gs); // S: px per Å, same along u and v
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
   let mn=1e9,mx=-1e9;for(const x of mp.g){if(x<mn)mn=x;if(x>mx)mx=x;}
   const col=document.querySelector('input[name=cmode]:checked').value==='col',vm=Math.max(Math.abs(mn),Math.abs(mx))||1;
   if(col){ // shaded density: blue = positive, red = negative, background colour = zero
-    const n=mp.n;if(!offc||offc.width!==n){offc=document.createElement('canvas');offc.width=offc.height=n;}const off=offc,o=off.getContext('2d'),im=o.createImageData(n,n),b=hexRGB(bg);
-    for(let j=0;j<n;j++)for(let i=0;i<n;i++){const t=mp.g[j*n+i]/vm,c=t>=0?[47,109,246]:[224,59,59],a=Math.min(1,Math.abs(t))**0.7,p=((n-1-j)*n+i)*4;
+    const n=mp.nu,nv=mp.nv;if(!offc||offc.width!==n||offc.height!==nv){offc=document.createElement('canvas');offc.width=n;offc.height=nv;}const off=offc,o=off.getContext('2d'),im=o.createImageData(n,nv),b=hexRGB(bg);
+    for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=mp.g[j*n+i]/vm,c=t>=0?[47,109,246]:[224,59,59],a=Math.min(1,Math.abs(t))**0.7,p=((nv-1-j)*n+i)*4;
       for(let k=0;k<3;k++)im.data[p+k]=b[k]+(c[k]-b[k])*a;im.data[p+3]=255;}
-    o.putImageData(im,0,0);ctx.imageSmoothingEnabled=true;const q=W/(2*(n-1));ctx.drawImage(off,0,0,n,n,-q,-q,W*n/(n-1),W*n/(n-1));
+    o.putImageData(im,0,0);ctx.imageSmoothingEnabled=true;const q=mp.gs/2;ctx.drawImage(off,0,0,n,nv,ux(-mp.eu-q),vy(mp.ev+q),n*mp.gs*S,nv*mp.gs*S);
   }
   const k0=Math.max(Math.ceil(mn/cs),-40),k1=Math.min(Math.floor(mx/cs),40);
   ctx.strokeStyle=fg;ctx.lineWidth=1.3;ctx.globalAlpha=col?0.6:1;
-  const segs=contourAll(mp.g,mp.n,cs,k0,k1);
+  const segs=contourAll(mp.g,mp.nu,cs,k0,k1,mp.nv);
   [[0,[]],[1,[6,4]],[2,[1.5,3.5]]].forEach(([t,dash])=>{const S=segs[t];if(!S.n)return;ctx.setLineDash(dash);ctx.beginPath();
     for(let q=0;q<S.n;q+=4){ctx.moveTo(sx(S.a[q]),sy(S.a[q+1]));ctx.lineTo(sx(S.a[q+2]),sy(S.a[q+3]));}ctx.stroke();});
   ctx.globalAlpha=1;ctx.setLineDash([]);ctx.font='13px system-ui';ctx.textAlign='center';ctx.strokeStyle=mut;ctx.lineWidth=2.5;
@@ -87,10 +88,10 @@ function draw(mp,cs,ext,atoms,type){
     for(const a of at0)if(miss(a.lab)){const o=Math.abs(a.dz)>=sl;ctx.globalAlpha=o?.6:1;ctx.beginPath();ctx.arc(ux(a.u),vy(a.v),7,0,7);ctx.stroke(); // paler and with its height when it lies beside the plane
       ctx.fillText(a.el+(o?` ${a.dz>0?'+':'−'}${Math.abs(a.dz).toFixed(1)} Å`:''),ux(a.u),vy(a.v)-12);}ctx.restore();}
   ctx.strokeStyle=fg;
-  const L=W/(2*ext);ctx.strokeStyle=fg;ctx.fillStyle=fg;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(20,W-24);ctx.lineTo(20+L,W-24);ctx.stroke();
-  ctx.textAlign='left';ctx.fillText('1 Å',20,W-32);
+  const L=S;ctx.strokeStyle=fg;ctx.fillStyle=fg;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(20,H-24);ctx.lineTo(20+L,H-24);ctx.stroke();
+  ctx.textAlign='left';ctx.fillText('1 Å',20,H-32);
   if($('showLegend').checked){ // legend box, bottom right
-    const bx=W-292,by=W-80,bw=276,bh=64;ctx.globalAlpha=.9;ctx.fillStyle=bg;ctx.fillRect(bx,by,bw,bh);ctx.globalAlpha=1;
+    const bx=W-292,by=H-80,bw=276,bh=64;ctx.globalAlpha=.9;ctx.fillStyle=bg;ctx.fillRect(bx,by,bw,bh);ctx.globalAlpha=1;
     ctx.strokeStyle=mut;ctx.lineWidth=1;ctx.strokeRect(bx,by,bw,bh);ctx.font='12px system-ui';ctx.textAlign='left';ctx.fillStyle=fg;ctx.lineWidth=1.3;
     let x=bx+10;for(const[d,t,w]of[[[],'positive',85],[[6,4],'negative',90],[[1.5,3.5],'zero',0]]){
       ctx.strokeStyle=fg;ctx.setLineDash(d);ctx.beginPath();ctx.moveTo(x,by+16);ctx.lineTo(x+22,by+16);ctx.stroke();ctx.setLineDash([]);ctx.fillText(t,x+27,by+20);x+=w;}
@@ -125,18 +126,20 @@ $('cpng').addEventListener('click',()=>{if(last)copyCanvasPNG(cv,$('cpng'));});
 ['a1','a2','a3'].forEach(id=>$(id).addEventListener('change',()=>{view.x=view.y=0;}));
 let pt=null;
 cv.addEventListener('pointerdown',e=>{if(!vol||e.button>0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return; // Cmd/Ctrl/Alt + drag turns the section (orient.js), Shift + drag draws a profile line (profile.js)
-  pt={x:e.clientX,y:e.clientY};drag=true;cv.classList.add('drag');try{cv.setPointerCapture(e.pointerId);}catch(_){}});
-cv.addEventListener('pointermove',e=>{if(!pt)return;const r=cv.getBoundingClientRect();if(!r.width)return;const k=2*(4/(+$('zoom').value||1))/r.width;
-  view.x-=(e.clientX-pt.x)*k;view.y+=(e.clientY-pt.y)*k;pt={x:e.clientX,y:e.clientY};live();});
+  pt={clientX:e.clientX,clientY:e.clientY};drag=true;cv.classList.add('drag');try{cv.setPointerCapture(e.pointerId);}catch(_){}});
+cv.addEventListener('pointermove',e=>{if(!pt)return;const r=cv.getBoundingClientRect();if(!r.width)return;const ext=4/(+$('zoom').value||1),a=evUV(cv,pt,ext),b=evUV(cv,e,ext);
+  view.x-=b.u-a.u;view.y-=b.v-a.v;pt={clientX:e.clientX,clientY:e.clientY};live();});
 const endDrag=()=>{if(!pt)return;pt=null;drag=false;cv.classList.remove('drag');live();};
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 cv.addEventListener('wheel',e=>{if(!vol)return;e.preventDefault();const r=cv.getBoundingClientRect();if(!r.width)return;
-  const z=$('zoom'),z0=+z.value,z1=Math.min(+z.max,Math.max(+z.min,z0*Math.exp(-e.deltaY*0.0015))),e0=4/z0,e1=4/z1;
-  const fx=(e.clientX-r.left)/r.width*2-1,fy=1-(e.clientY-r.top)/r.height*2; // pointer position in the view, -1..1
-  view.x+=fx*(e0-e1);view.y+=fy*(e0-e1);z.value=z1;syncOut();live();},{passive:false});
+  const z=$('zoom'),z0=+z.value;z.value=Math.min(+z.max,Math.max(+z.min,z0*Math.exp(-e.deltaY*0.0015)));const z1=+z.value,e0=4/z0,e1=4/z1; // z1 as rounded by the slider
+  const a=evUV(cv,e,e0),b=evUV(cv,e,e1); // the point under the pointer stays where it is
+  view.x+=a.u-b.u;view.y+=a.v-b.v;z.value=z1;syncOut();live();},{passive:false});
 cv.addEventListener('dblclick',()=>{view.x=view.y=0;$('zoom').value=1;syncOut();live();});
 
 // while a slider or the wheel is moving: cheap preview (coarser grid, trilinear), full quality 150 ms after the last change
 const quickMode=()=>{quick=true;clearTimeout(qt);qt=setTimeout(()=>{quick=false;live();},150);};
 ['off','slab','zoom','gstep'].forEach(id=>$(id).addEventListener('input',quickMode));
 cv.addEventListener('wheel',quickMode,{passive:true});
+// the canvas follows the shape of its box (window size, full screen, profile strip): new drawing buffer, redraw
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(fitCanvas(cv))live();}).observe(cv);

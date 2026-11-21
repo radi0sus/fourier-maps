@@ -136,7 +136,7 @@ const api={
 
 // ---- gestures: Shift + drag draws the line ----
 function pointInfo(e){
-  const V=cfg.view();if(!V)return null;const fr=V.fr,r=cv.getBoundingClientRect(),ext=V.ext,u=-ext+(e.clientX-r.left)/r.width*2*ext,v=ext-(e.clientY-r.top)/r.height*2*ext;
+  const V=cfg.view();if(!V)return null;const fr=V.fr,{u,v}=evUV(cv,e,V.ext);
   const P=[0,1,2].map(i=>fr.o[i]+u*fr.e1[i]+v*fr.e2[i]);
   let best=null,bd=cfg.snap;for(const a of cfg.cands(P,u,v,fr)){const s=Math.hypot(a.u-u,a.v-v)+0.15*Math.abs(a.w);if(s<bd){bd=s;best=a;}}
   return best?{c:best.c.slice(),lab:best.lab}:{c:P,lab:null};
@@ -151,7 +151,7 @@ cv.addEventListener('pointermove',e=>{
     if(gs.moved>4){const q=pointInfo(e);if(q){PF.draft={A:gs.A.c,B:q.c,labA:gs.A.lab,labB:q.lab};cfg.setDrag(true);cfg.live();}}return;}
   const V=cfg.view();if(!PF.line||!V||PF.draft)return;
   const D=data();if(!D)return;const fr=V.fr,r=cv.getBoundingClientRect(),ext=V.ext;if(!r.width)return;
-  const u=-ext+(e.clientX-r.left)/r.width*2*ext,v=ext-(e.clientY-r.top)/r.height*2*ext,a=proj(fr,at(D,0)),b=proj(fr,at(D,D.tot)),dx=b.u-a.u,dy=b.v-a.v,l2=dx*dx+dy*dy;
+  const{u,v}=evUV(cv,e,ext),a=proj(fr,at(D,0)),b=proj(fr,at(D,D.tot)),dx=b.u-a.u,dy=b.v-a.v,l2=dx*dx+dy*dy;
   let h=null;if(l2>1e-9){const t=Math.max(0,Math.min(1,((u-a.u)*dx+(v-a.v)*dy)/l2)),d=Math.hypot(u-(a.u+t*dx),v-(a.v+t*dy));if(d<0.35)h=t*D.tot;}
   if(h!==PF.hover){PF.hover=h;drawStrip();}
 });

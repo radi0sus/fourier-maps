@@ -88,7 +88,7 @@ const turn=(dx,dy,k)=>{ // dx, dy: pointer movement in px, k: radians per px. Th
 };
 function pick(e){
   const fr=last&&last[5];if(!fr||!O.base)return;
-  const r=cv.getBoundingClientRect(),ext=last[2],u=-ext+(e.clientX-r.left)/r.width*2*ext,v=ext-(e.clientY-r.top)/r.height*2*ext;
+  const{u,v}=evUV(cv,e,last[2]);
   const cand=last[3].map(a=>({lab:a.lab,c:a.c,u:a.u,v:a.v,w:a.dz}));
   for(const a of molecule(O.base).atoms){const d=[0,1,2].map(i=>a.c[i]-fr.o[i]);cand.push({lab:a.lab,c:a.c,u:dot(d,fr.e1),v:dot(d,fr.e2),w:dot(d,fr.n)});}
   let best=null,bd=0.8;for(const a of cand){const s=Math.hypot(a.u-u,a.v-v)+0.15*Math.abs(a.w);if(s<bd){bd=s;best=a;}}
@@ -109,7 +109,7 @@ cv.addEventListener('pointerdown',e=>{
 cv.addEventListener('pointermove',e=>{
   if(!gs)return;const r=cv.getBoundingClientRect();if(!r.width)return;
   const dx=e.clientX-gs.x,dy=e.clientY-gs.y;gs.moved+=Math.hypot(dx,dy);gs.x=e.clientX;gs.y=e.clientY;
-  if(gs.moved>4){O.rot=true;drag=true;turn(dx,dy,Math.PI/r.width);live();} // dragging over the whole width turns by 180 degrees
+  if(gs.moved>4){O.rot=true;drag=true;turn(dx,dy,Math.PI/Math.min(r.width,r.height));live();} // dragging over the short side of the map turns by 180 degrees
 });
 const endGesture=(e,click)=>{
   if(!gs)return;const moved=gs.moved;gs=null;
