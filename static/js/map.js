@@ -30,7 +30,7 @@ function shelxOmits(text){
   const out=[];for(const l of String(text||'').split(/\r?\n/)){const w=l.trim().split(/\s+/);if(w[0].toUpperCase()!=='OMIT'||w.length<4)continue;const h=w.slice(1,4).map(Number);if(h.every(Number.isInteger))out.push(h);}
   return out;
 }
-function buildModel(cif){
+function buildModel(cif,refl){ // refl: reflections of a separate file ([h,k,l,F²,σ]); otherwise those of the CIF
   const it=cif.items,L=t=>cif.loops.find(l=>l.tags.includes(t));
   const P=k=>num(it['_cell_'+k]);
   const g=cellGeom(P('length_a'),P('length_b'),P('length_c'),P('angle_alpha'),P('angle_beta'),P('angle_gamma'));
@@ -54,7 +54,7 @@ function buildModel(cif){
   }
   const wm=/\(([\d.]+)P\)\^2\^\s*\+\s*([\d.]+)P/.exec(it['_refine_ls_weighting_details']||'');
   const ref={R1:num(it._refine_ls_r_factor_gt),wR2:num(it._refine_ls_wr_factor_ref),n:num(it._reflns_number_total),Rint:num(it._diffrn_reflns_av_r_equivalents),dmax:num(it._diffrn_reflns_theta_max)};
-  const m=Object.assign(g,{items:it,ops,atoms,qpeaks:[],wa:wm?+wm[1]:0,wb:wm?+wm[2]:0,ref,f000cif:num(it._exptl_crystal_f_000),refl:readRefl(cif),
+  const m=Object.assign(g,{items:it,ops,atoms,qpeaks:[],wa:wm?+wm[1]:0,wb:wm?+wm[2]:0,ref,f000cif:num(it._exptl_crystal_f_000),refl:refl||readRefl(cif),
     omit:shelxOmits(it._shelx_res_file),src:'CIF',calc:new Set(),notes:[]});
   setStab(m);return m;
 }

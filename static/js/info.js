@@ -45,7 +45,7 @@ function rows(){
   A('Radiation',(rt?rt.replace(/\\a/g,'α').replace(/\\b/g,'β'):'')+(wl?(rt?'  ':'')+'λ = '+wl+' Å':'')||null);
   A('Reflections',[g('_diffrn_reflns_number')&&g('_diffrn_reflns_number')+' collected',prep.nRaw+' read, '+prep.U.length+' unique, '+prep.nSel+' with I>2σ'].filter(Boolean).join('; '));
   A('d(min)',Math.min(...prep.U.map(u=>u.d)).toFixed(2)+' Å'+(g('_diffrn_reflns_theta_max')?'  (θmax '+g('_diffrn_reflns_theta_max')+' °)':''));
-  A('Rint',[prep.Rint!==undefined?'this tool '+pct(prep.Rint):null,isFinite(model.ref.Rint)?(model.src||'CIF')+' '+pct(model.ref.Rint):null].filter(Boolean).join('   '));
+  A('Rint',[isFinite(prep.Rint)?'this tool '+pct(prep.Rint):(prep.red<=1.0001?'this tool – (merged data)':null),isFinite(model.ref.Rint)?(model.src||'CIF')+' '+pct(model.ref.Rint):null].filter(Boolean).join('   '));
   S('Refinement');
   A('R1 (I>2σ)',[pct(prep.R1)?'this tool '+pct(prep.R1):null,isFinite(model.ref.R1)?(model.src||'CIF')+' '+pct(model.ref.R1):null].filter(Boolean).join('   '));
   A('wR2',[pct(prep.wR2)?'this tool '+pct(prep.wR2):null,isFinite(model.ref.wR2)?(model.src||'CIF')+' '+pct(model.ref.wR2):null].filter(Boolean).join('   '));

@@ -128,7 +128,7 @@ const SYSTEM=n=>n<=2?'triclinic':n<=15?'monoclinic':n<=74?'orthorhombic':n<=142?
 const fmt=(x,d)=>(+x.toFixed(d)).toString();
 
 // .ins/.res text (+ .hkl text or null) -> model, as buildModel() in map.js
-function buildModelSHELX(text,hklText,name){
+function buildModelSHELX(text,hkl,name,fromFcf){ // hkl: .hkl text, or reflections [h,k,l,F²,σ] (fromFcf: a CIF-format list, already transformed)
   const S=parseSHELX(text);
   if(!S.cell||S.cell.length<6)throw new Error('No CELL instruction in '+(name||'the file'));
   if(!S.sfac.length)throw new Error('No SFAC instruction in '+(name||'the file'));
@@ -160,9 +160,10 @@ function buildModelSHELX(text,hklText,name){
   }
   // reflections
   let refl=[];
-  if(hklText){
-    const H=parseHKL(hklText),R=S.hklf&&S.hklf.R,sc=S.hklf?S.hklf.s||1:1;
-    for(const r of H.reflections){let h=[r.h,r.k,r.l];if(R)h=[0,1,2].map(i=>R[i][0]*h[0]+R[i][1]*h[1]+R[i][2]*h[2]);refl.push([h[0],h[1],h[2],r.f2*sc,r.sigma*sc]);}
+  if(hkl&&fromFcf)refl=hkl.slice();
+  else if(hkl){
+    const rows=typeof hkl==='string'?parseHKL(hkl).reflections.map(r=>[r.h,r.k,r.l,r.f2,r.sigma]):hkl,R=S.hklf&&S.hklf.R,sc=S.hklf?S.hklf.s||1:1;
+    for(const r of rows){let h=r.slice(0,3);if(R)h=[0,1,2].map(i=>R[i][0]*h[0]+R[i][1]*h[1]+R[i][2]*h[2]);refl.push([h[0],h[1],h[2],r[3]*sc,r[4]*sc]);}
     if(R&&!R.flat().every((x,i)=>x===[1,0,0,0,1,0,0,0,1][i]))notes.push('HKLF matrix applied to the indices');
     if(S.hklf&&S.hklf.n===5)notes.push('HKLF 5 (twin data): all lines are read as one component, the twin law is not applied');
     else if(S.hklf&&S.hklf.n!==4)notes.push('HKLF '+S.hklf.n+': only HKLF 4 (F² and σ) is supported');

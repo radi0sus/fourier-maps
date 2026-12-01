@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><title>Fourier &amp; Patterson maps</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="static/css/style.css"></head>
-<body><div id="dropveil" hidden>Drop the CIF, or .res / .ins + .hkl, anywhere</div><div class="app-shell">
+<body><div id="dropveil" hidden>Drop the CIF or .res / .ins (+ .hkl / .fcf) anywhere</div><div class="app-shell">
 <aside class="sidebar">
 <header class="app-brand"><h1>Fourier &amp; Patterson maps</h1>
 <p class="sub">Fourier contour maps (Fo&minus;Fc, Fo, Fc) from a CIF with reflection data or a SHELX .res / .ins with its .hkl &middot; runs entirely in your browser</p></header>
-<label id="drop" class="filebar tip-below" data-tip="Choose a CIF, or a SHELX .res / .ins together with its .hkl (select both files, or drop them together anywhere in this window; one after the other works too). A CIF needs the model (cell, symmetry, atoms, ADPs) plus reflection data (_shelx_hkl_file, _refln or _diffrn_refln). A .ins without atoms gives the Patterson map only."><input type="file" id="file" accept=".cif,.res,.ins,.hkl" multiple hidden><span class="fb-btn">Open file</span><span id="dzname" class="dz-name ph">or drop CIF / .res + .hkl anywhere</span></label>
+<label id="drop" class="filebar tip-below" data-tip="Choose a CIF, or a SHELX .res / .ins, together with a reflection file if needed: a SHELX .hkl (HKLF 4) or a CIF-format list (.fcf, the .hkl of the COD). Select both files, or drop them together anywhere in this window; one after the other works too. A CIF with its own reflection data (_shelx_hkl_file, _refln or _diffrn_refln) needs no second file; a separate reflection file replaces them. A .ins without atoms gives the Patterson map only."><input type="file" id="file" accept=".cif,.res,.ins,.hkl,.fcf,.txt" multiple hidden><span class="fb-btn">Open file</span><span id="dzname" class="dz-name ph">or drop CIF / .res (+ .hkl / .fcf) anywhere</span></label>
 <div id="strline" class="strline" hidden data-tip="Formula, space group and Z of the structure (details in the Structure card)."></div>
 <details class="card" data-key="structure" open><summary>Structure</summary><div class="card-body">
  <div id="strBody"><div class="hint">Load a CIF (or .res + .hkl) to see cell, space group and composition.</div></div>

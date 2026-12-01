@@ -4,25 +4,52 @@ const RAD={H:.31,B:.84,C:.76,N:.71,O:.66,F:.57,S:1.05,Cl:1.02,P:1.07,Fe:1.32,Cu:
 let model=null,prep=null,last=null,baseInfo='',fileBase='map',qOver=null;
 function hexRGB(s){s=s.trim().replace('#','');if(s.length===3)s=s.replace(/./g,'$&$&');return[0,2,4].map(i=>parseInt(s.slice(i,i+2),16));}
 const $=id=>document.getElementById(id),cv=$('cv'),ctx=cv.getContext('2d');
-// a CIF, or a SHELX .res / .ins with its .hkl (dropped together, or one after the other: the first one waits for its partner)
-const SH={ins:null,hkl:null},extOf=n=>((/\.([^.]+)$/.exec(n)||[])[1]||'').toLowerCase(),baseOf=n=>n.replace(/\.[^.]+$/,'').toLowerCase();
+// Model file: a CIF or a SHELX .res / .ins. Reflection file: a SHELX .hkl (HKLF 4) or a CIF-format list (.fcf, COD .hkl:
+// a _refln loop). Both may be dropped together or one after the other (the first one waits for its partner). The kind is
+// decided by the content, not only by the extension. A CIF with its own reflections needs no partner.
+const PAIR={model:null,refl:null},extOf=n=>((/\.([^.]+)$/.exec(n)||[])[1]||'').toLowerCase();
+const baseOf=n=>{let b=n.toLowerCase();while(/\.(txt|hkl|fcf|cif|res|ins)$/.test(b))b=b.replace(/\.[^.]+$/,'');return b;};
+const REFL_TAGS=/^\s*(_refln_index_h|_diffrn_refln_index_h|_shelx_hkl_file)\b/im;
+function kindOf(name,text){
+  const e=extOf(name);
+  if(e==='res'||e==='ins')return'ins';
+  if(/^\s*_atom_site_fract_x\b/im.test(text))return'cif';
+  if(REFL_TAGS.test(text))return'reflcif';
+  if(e==='cif')return'cif';
+  return'hkl';
+}
 async function loadFile(list){
   const fs=list&&list.length!==undefined?[...list]:list?[list]:[];if(!fs.length)return;
-  const cif=fs.find(f=>extOf(f.name)==='cif');
-  if(cif){SH.ins=SH.hkl=null;return loadModel(cif.name,cif.name,async()=>buildModel(parseCIF(await cif.text())));}
-  const insF=fs.filter(f=>extOf(f.name)==='res'||extOf(f.name)==='ins'),hklF=fs.filter(f=>extOf(f.name)==='hkl');
-  if(!insF.length&&!hklF.length){$('info').textContent='Unknown file type: '+fs.map(f=>f.name).join(', ')+' (open a CIF, or a .res / .ins with its .hkl)';return;}
-  const together=insF.length>0&&hklF.length>0;
-  if(insF.length){const f=insF.find(x=>extOf(x.name)==='res')||insF[0]; // .res before .ins: it holds the current model and the Q peaks
-    if(!together&&SH.hkl&&SH.hkl.used&&baseOf(SH.hkl.name)!==baseOf(f.name))SH.hkl=null; // an .hkl of another structure is not reused
-    SH.ins={name:f.name,text:await f.text()};}
-  if(hklF.length){const f=hklF.find(x=>SH.ins&&baseOf(x.name)===baseOf(SH.ins.name))||hklF[0];
-    if(!together&&SH.ins&&SH.ins.used&&baseOf(SH.ins.name)!==baseOf(f.name))SH.ins=null;
-    SH.hkl={name:f.name,text:await f.text()};}
-  if(SH.ins&&SH.hkl){const a=SH.ins,h=SH.hkl;a.used=h.used=true;
-    return loadModel(a.name+' + '+h.name,a.name,async()=>buildModelSHELX(a.text,h.text,a.name));}
-  const have=SH.ins||SH.hkl;$('dzname').textContent=have.name+' – now add the '+(SH.ins?'.hkl':'.res / .ins');$('dzname').classList.remove('ph');
-  $('info').textContent=`${have.name} read. Add the ${SH.ins?'.hkl file with the reflections':'.res or .ins file with cell, symmetry and atoms'} (Open file, or drop it anywhere).`;
+  const got=[];for(const f of fs){const text=await f.text();got.push({name:f.name,text,kind:kindOf(f.name,text)});}
+  const models=got.filter(g=>g.kind==='cif'||g.kind==='ins'),refls=got.filter(g=>g.kind==='hkl'||g.kind==='reflcif');
+  const together=models.length>0&&refls.length>0;
+  if(models.length){const m=models.find(g=>g.kind==='cif')||models.find(g=>/\.res$/i.test(g.name))||models[0]; // .res before .ins: it holds the current model and the Q peaks
+    m.hasRefl=m.kind==='cif'&&REFL_TAGS.test(m.text);
+    if(!together&&PAIR.refl&&(m.hasRefl||(PAIR.refl.used&&baseOf(PAIR.refl.name)!==baseOf(m.name))))PAIR.refl=null; // an old reflection file is reused only when it fits
+    PAIR.model=m;}
+  if(refls.length){const r=refls.find(g=>PAIR.model&&baseOf(g.name)===baseOf(PAIR.model.name))||refls[0];
+    if(!together&&PAIR.model&&PAIR.model.used&&baseOf(PAIR.model.name)!==baseOf(r.name))PAIR.model=null;
+    PAIR.refl=r;}
+  const M=PAIR.model,R=PAIR.refl;
+  if(M&&(R||M.hasRefl)){
+    M.used=true;if(R)R.used=true;
+    const refl=R?()=>reflFromText(R.text,R.kind):null,label=R?M.name+' + '+R.name:M.name;
+    return loadModel(label,M.name,async()=>{
+      if(M.kind==='ins')return buildModelSHELX(M.text,refl(),M.name,R.kind==='reflcif');
+      const m=buildModel(parseCIF(M.text),refl&&refl());
+      if(R)m.notes.push(`reflections from ${R.name} (${R.kind==='reflcif'?'CIF format':'SHELX HKLF 4'})${M.hasRefl?', not from the CIF':''}`);
+      return m;});
+  }
+  const have=M||R;if(!have){$('info').textContent='Unknown files: '+fs.map(f=>f.name).join(', ');return;}
+  const want=M?(M.kind==='cif'?'reflection file (.hkl or .fcf): this CIF has no reflections':'.hkl file with the reflections'):'model file (CIF, .res or .ins) with cell, symmetry and atoms';
+  $('dzname').textContent=have.name+' – now add the '+(M?'reflections':'model');$('dzname').classList.remove('ph');
+  $('info').textContent=`${have.name} read. Add the ${want} (Open file, or drop it anywhere).`;
+}
+// reflections of a separate file: [h,k,l,F²,σ]
+function reflFromText(text,kind){
+  if(kind==='reflcif')return readRefl(parseCIF(text));
+  const out=parseHKL(text).reflections.map(r=>[r.h,r.k,r.l,r.f2,r.sigma]);
+  if(!out.length)throw new Error('No reflections in the .hkl file');return out;
 }
 async function loadModel(label,first,build){
   $('dzname').textContent=label;$('dzname').classList.remove('ph');fileBase=first.replace(/\.[^.]+$/,'');last=null;vol=null;view.x=view.y=0;$('png').disabled=true;$('cpng').disabled=true;if(window.patReset)patReset();if(window.simReset)simReset();if(window.orientReset)orientReset();if(window.profileReset)profileReset();if(window.infoReset)infoReset();

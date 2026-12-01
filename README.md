@@ -16,6 +16,10 @@ Reads `_shelx_hkl_file`, `_refln` and `_diffrn_refln` data. Fc is computed from 
 
 OMIT h k l lines (in a .res / .ins, or in the `_shelx_res_file` of a CIF) leave those reflections out, as in SHELXL.
 
+## Separate reflection file
+
+A CIF without reflections (e.g. from the COD) can be combined with a reflection file: a SHELX .hkl (HKLF 4) or a CIF-format list with a `_refln` loop (.fcf, the .hkl of the COD, also as .txt). Drop or select both; one after the other works too. The kind of file is recognised by its content. A separate reflection file also replaces the reflections stored in a CIF, and it can go with a .res / .ins as well (an .fcf is taken as it is, without the HKLF matrix).
+
 ## SHELX .res / .ins + .hkl
 
 Select both files in *Open file*, or drop them together (one after the other works too: the first waits for its partner; a new .res of the same name reuses the .hkl). If both a .res and a .ins are given, the .res is used.
