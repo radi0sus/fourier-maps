@@ -1,32 +1,69 @@
 // CPK-like colours (readable on light and dark backgrounds) and covalent radii for bond drawing
 const ATOM_COLOR={H:'#9aa0a6',B:'#e8a0a0',C:'#6b7280',N:'#3b6fe0',O:'#e03b3b',F:'#4cc3d9',S:'#d4a017',Cl:'#2eb82e',P:'#e07b2b',Fe:'#e0762b',Cu:'#b87333',Ni:'#3fae3f',Co:'#d96ba0',Zn:'#7d80b0',Mn:'#9c7ac7'};
 const RAD={H:.31,B:.84,C:.76,N:.71,O:.66,F:.57,S:1.05,Cl:1.02,P:1.07,Fe:1.32,Cu:1.32,Ni:1.24,Co:1.26,Zn:1.22,Mn:1.39};
-let model=null,prep=null,last=null,baseInfo='',fileBase='map';
+let model=null,prep=null,last=null,baseInfo='',fileBase='map',qOver=null;
 function hexRGB(s){s=s.trim().replace('#','');if(s.length===3)s=s.replace(/./g,'$&$&');return[0,2,4].map(i=>parseInt(s.slice(i,i+2),16));}
 const $=id=>document.getElementById(id),cv=$('cv'),ctx=cv.getContext('2d');
-async function loadFile(f){
-  if(!f)return;$('dzname').textContent=f.name;$('dzname').classList.remove('ph');fileBase=f.name.replace(/\.[^.]+$/,'');last=null;vol=null;view.x=view.y=0;$('png').disabled=true;$('cpng').disabled=true;if(window.patReset)patReset();if(window.simReset)simReset();if(window.orientReset)orientReset();if(window.profileReset)profileReset();if(window.infoReset)infoReset();
+// a CIF, or a SHELX .res / .ins with its .hkl (dropped together, or one after the other: the first one waits for its partner)
+const SH={ins:null,hkl:null},extOf=n=>((/\.([^.]+)$/.exec(n)||[])[1]||'').toLowerCase(),baseOf=n=>n.replace(/\.[^.]+$/,'').toLowerCase();
+async function loadFile(list){
+  const fs=list&&list.length!==undefined?[...list]:list?[list]:[];if(!fs.length)return;
+  const cif=fs.find(f=>extOf(f.name)==='cif');
+  if(cif){SH.ins=SH.hkl=null;return loadModel(cif.name,cif.name,async()=>buildModel(parseCIF(await cif.text())));}
+  const insF=fs.filter(f=>extOf(f.name)==='res'||extOf(f.name)==='ins'),hklF=fs.filter(f=>extOf(f.name)==='hkl');
+  if(!insF.length&&!hklF.length){$('info').textContent='Unknown file type: '+fs.map(f=>f.name).join(', ')+' (open a CIF, or a .res / .ins with its .hkl)';return;}
+  const together=insF.length>0&&hklF.length>0;
+  if(insF.length){const f=insF.find(x=>extOf(x.name)==='res')||insF[0]; // .res before .ins: it holds the current model and the Q peaks
+    if(!together&&SH.hkl&&SH.hkl.used&&baseOf(SH.hkl.name)!==baseOf(f.name))SH.hkl=null; // an .hkl of another structure is not reused
+    SH.ins={name:f.name,text:await f.text()};}
+  if(hklF.length){const f=hklF.find(x=>SH.ins&&baseOf(x.name)===baseOf(SH.ins.name))||hklF[0];
+    if(!together&&SH.ins&&SH.ins.used&&baseOf(SH.ins.name)!==baseOf(f.name))SH.ins=null;
+    SH.hkl={name:f.name,text:await f.text()};}
+  if(SH.ins&&SH.hkl){const a=SH.ins,h=SH.hkl;a.used=h.used=true;
+    return loadModel(a.name+' + '+h.name,a.name,async()=>buildModelSHELX(a.text,h.text,a.name));}
+  const have=SH.ins||SH.hkl;$('dzname').textContent=have.name+' – now add the '+(SH.ins?'.hkl':'.res / .ins');$('dzname').classList.remove('ph');
+  $('info').textContent=`${have.name} read. Add the ${SH.ins?'.hkl file with the reflections':'.res or .ins file with cell, symmetry and atoms'} (Open file, or drop it anywhere).`;
+}
+async function loadModel(label,first,build){
+  $('dzname').textContent=label;$('dzname').classList.remove('ph');fileBase=first.replace(/\.[^.]+$/,'');last=null;vol=null;view.x=view.y=0;$('png').disabled=true;$('cpng').disabled=true;if(window.patReset)patReset();if(window.simReset)simReset();if(window.orientReset)orientReset();if(window.profileReset)profileReset();if(window.infoReset)infoReset();
   try{
-    $('info').textContent='Reading '+f.name+' ...';
-    model=buildModel(parseCIF(await f.text()));
-    $('info').textContent='Merging and computing structure factors ...';
-    await new Promise(r=>setTimeout(r));
-    prep=prepare(model);
-    $('info').textContent=`${f.name}: ${prep.U.length} unique reflections, dmin = ${Math.min(...prep.U.map(u=>u.d)).toFixed(2)} Å (cell, space group, composition and R values: Structure card)`;
-    for(const id of['a1','a2','a3'])$(id).innerHTML=model.atoms.map(a=>`<option>${a.lab}</option>`).join('');
-    baseInfo=$('info').textContent;if(window.infoUpdate)infoUpdate();
-    model.atoms.filter(a=>a.el!=='H').slice(0,3).forEach((a,i)=>{$('a'+(i+1)).value=a.lab;}); // default plane: first three non-H atoms
-    $('info').textContent+='\nComputing 3D density ...';await new Promise(r=>setTimeout(r));
-    if(window.simReady)simReady();setResLimit();computeVolume();render();if(window.patReady)patReady();
+    $('info').textContent='Reading '+label+' ...';
+    model=await build();modelLabel=label;
+    await setupModel(false);
   }catch(err){$('info').textContent='Error: '+err.message;}
 }
-$('file').addEventListener('change',e=>loadFile(e.target.files[0]));
+// merge, R values, plane lists, maps. Also after the Q peaks used as atoms have changed (keep = keep the plane and view).
+let modelLabel='';
+async function setupModel(keep){
+  $('info').textContent='Merging and computing structure factors ...';
+  await new Promise(r=>setTimeout(r));
+  prep=prepare(model);
+  const noAt=!model.atoms.length,old=['a1','a2','a3'].map(id=>$(id).value);
+  $('info').textContent=`${modelLabel}: ${prep.U.length} unique reflections, dmin = ${Math.min(...prep.U.map(u=>u.d)).toFixed(2)} Å (cell, space group, composition and R values: Structure card)`+
+    (prep.nOmit?`\n${prep.nOmit} reflection${prep.nOmit>1?'s':''} left out by OMIT`:'')+(model.notes||[]).map(n=>'\n'+n).join('')+(window.qReport?qReport(model):'');
+  const opt=l=>`<option>${l}</option>`,qs=model.qpeaks||[]; // Q peaks can define the plane too
+  for(const id of['a1','a2','a3'])$(id).innerHTML=model.atoms.map(a=>opt(a.lab)).join('')+(qs.length?`<optgroup label="Q peaks">${qs.map(q=>opt(q.lab)).join('')}</optgroup>`:'');
+  if(window.qCardUpdate)qCardUpdate();
+  baseInfo=$('info').textContent;if(window.infoUpdate)infoUpdate();
+  $('tabFourier').disabled=noAt;
+  if(keep){if(window.patReset)patReset();if(window.simReset)simReset();if(window.profileReset)profileReset();}
+  if(noAt){ // a .ins before the structure solution: no phases, only the Patterson map
+    vol=null;last=null;
+    $('info').textContent=baseInfo+'\nNo atoms: no Fourier map (no phases). The Patterson map works (Patterson tab), Fc² and vectors stay empty.';
+    setResLimit();if(window.patReady)patReady();document.querySelector('.tab[data-tab=patterson]').click();return;}
+  const all=[...model.atoms.map(a=>a.lab),...qs.map(q=>q.lab)];
+  if(keep&&old.every(l=>all.includes(l))&&new Set(old).size===3)old.forEach((l,i)=>{$('a'+(i+1)).value=l;});
+  else{if(window.orientReset)orientReset();model.atoms.filter(a=>a.el!=='H').slice(0,3).forEach((a,i)=>{$('a'+(i+1)).value=a.lab;});} // default plane: first three non-H atoms
+  $('info').textContent+='\nComputing 3D density ...';await new Promise(r=>setTimeout(r));
+  if(window.simReady)simReady();setResLimit();computeVolume();render();if(window.patReady)patReady();
+}
+$('file').addEventListener('change',e=>{loadFile(e.target.files);e.target.value='';});
 // the whole window is the drop target (a counter, because dragenter/dragleave also fire for child elements)
 const veil=$('dropveil'),hasFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');let dragN=0;
 window.addEventListener('dragenter',e=>{if(!hasFiles(e))return;e.preventDefault();dragN++;veil.hidden=false;});
 window.addEventListener('dragover',e=>{if(hasFiles(e))e.preventDefault();});
 window.addEventListener('dragleave',e=>{if(!hasFiles(e))return;dragN=Math.max(0,dragN-1);if(!dragN)veil.hidden=true;});
-window.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();dragN=0;veil.hidden=true;loadFile(e.dataTransfer.files[0]);});
+window.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();dragN=0;veil.hidden=true;loadFile(e.dataTransfer.files);});
 // slider read-outs
 let dFloor=0; // d-spacing of the highest-resolution reflection of the data
 function syncOut(){document.querySelectorAll('input[type=range]').forEach(r=>{const o=$(r.id+'Out');if(!o)return;
@@ -51,14 +88,15 @@ function render(){
     const lab3=['a1','a2','a3'].map(i=>$(i).value),fr=window.orientFrame?orientFrame(model,lab3,+$('off').value||0):planeFrame(model,lab3,+$('off').value||0); // orientFrame: plane through the atoms, optionally turned (orient.js)
     fr.o=fr.o.map((v,i)=>v+view.x*fr.e1[i]+view.y*fr.e2[i]); // pan: shifts the centre of the section within its plane
     const mp=samplePlane(model,vol,fr,E,step,type,type.endsWith('_abs')?F.v/model.V:0,fast);
+    qOver=model.qpeaks&&model.qpeaks.length&&$('showQ').checked?overlay({M:model.M,Mi:model.Mi,ops:model.ops,atoms:model.qpeaks.map(q=>Object.assign({q:true},q))},fr,Math.max(...E),+$('slab').value||0.4):null; // Q peaks of a .res
     last=[mp,cs,ext,overlay(model,fr,Math.max(...E),Math.max(+$('slab').value||0.4,window.simGhosts&&simGhosts()?1.2:0)),type,fr];$('png').disabled=false;$('cpng').disabled=false;
     if(window.profileUpdate)profileUpdate();
     $('info').textContent=baseInfo+'\n'+draw(...last)+(type.endsWith('_abs')?`\nF000 = ${F.v.toFixed(1)} e (${F.src}) -> +${(F.v/model.V).toFixed(3)} e/Å³ added`:'')+(window.simInfo?simInfo():'')+(window.orientInfo?orientInfo():'')+(window.profileInfo?profileInfo():'');
   }catch(err){$('info').textContent='Error: '+err.message;}
 }
 const live=()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;render();});}};
-['a1','a2','a3','off','slab','zoom','gstep','cstep','type','showAtoms','showLegend','cm0','cm1'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
-$('dmin').addEventListener('input',()=>{clearTimeout(dTimer);dTimer=setTimeout(()=>{if(!model)return;computeVolume();render();},150);});
+['a1','a2','a3','off','slab','zoom','gstep','cstep','type','showAtoms','showQ','showLegend','cm0','cm1'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
+$('dmin').addEventListener('input',()=>{clearTimeout(dTimer);dTimer=setTimeout(()=>{if(!model||!model.atoms.length)return;computeVolume();render();},150);});
 function draw(mp,cs,ext,atoms,type){
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg'),bg=css.getPropertyValue('--bg'),mut=css.getPropertyValue('--mut');
   const W=cv.width,H=cv.height,S=Math.min(W,H)/(2*ext),ux=u=>W/2+u*S,vy=v=>H/2-v*S,sx=i=>ux(-mp.eu+i*mp.gs),sy=j=>vy(-mp.ev+j*mp.gs); // S: px per Å, same along u and v
@@ -81,7 +119,12 @@ function draw(mp,cs,ext,atoms,type){
   if(window.orientDraw)orientDraw(ux,vy,fg,bg,mut); // molecule skeleton, picked atoms, pivot
   if(window.profileDraw)profileDraw(ux,vy,fg,bg,mut); // profile line
   for(let i=0;i<at2.length;i++)for(let j=i+1;j<at2.length;j++){const p=at2[i],q=at2[j];
-    if(Math.hypot(p.c[0]-q.c[0],p.c[1]-q.c[1],p.c[2]-q.c[2])<(RAD[p.el]||1.4)+(RAD[q.el]||1.4)+0.4){ctx.beginPath();ctx.moveTo(ux(p.u),vy(p.v));ctx.lineTo(ux(q.u),vy(q.v));ctx.stroke();}}
+    if(bondOK(p,q)&&Math.hypot(p.c[0]-q.c[0],p.c[1]-q.c[1],p.c[2]-q.c[2])<(RAD[p.el]||1.4)+(RAD[q.el]||1.4)+0.4){ctx.beginPath();ctx.moveTo(ux(p.u),vy(p.v));ctx.lineTo(ux(q.u),vy(q.v));ctx.stroke();}}
+  if(qOver){ctx.save();ctx.strokeStyle=mut;ctx.fillStyle=mut;ctx.font='11px system-ui';ctx.lineWidth=1; // Q peaks: dashed line to atoms within 1.6 A, cross, name
+    for(const q of qOver){ctx.setLineDash([2,3]);for(const a of at2)if(Math.hypot(a.c[0]-q.c[0],a.c[1]-q.c[1],a.c[2]-q.c[2])<1.6){ctx.beginPath();ctx.moveTo(ux(q.u),vy(q.v));ctx.lineTo(ux(a.u),vy(a.v));ctx.stroke();}
+      ctx.setLineDash([]);ctx.lineWidth=2;const X=ux(q.u),Y=vy(q.v);ctx.beginPath();ctx.moveTo(X-5,Y-5);ctx.lineTo(X+5,Y+5);ctx.moveTo(X-5,Y+5);ctx.lineTo(X+5,Y-5);ctx.stroke();ctx.lineWidth=1;
+      ctx.fillText(q.lab,X,Y+16);}
+    ctx.restore();ctx.font='13px system-ui';ctx.textAlign='center';}
   for(const a of at2){ctx.fillStyle=ATOM_COLOR[a.el]||'#a050c0';ctx.beginPath();ctx.arc(ux(a.u),vy(a.v),6,0,7);ctx.fill();
     ctx.strokeStyle=bg;ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle=fg;ctx.fillText(a.el,ux(a.u),vy(a.v)-10);}
   if(window.simGhosts&&simGhosts()){ctx.save();ctx.setLineDash([3,3]);ctx.lineWidth=1.5;ctx.strokeStyle=mut;ctx.fillStyle=mut; // atoms that are not in the model yet

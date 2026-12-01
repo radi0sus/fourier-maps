@@ -186,3 +186,10 @@ html body.touch.fsmode .stage.fs #pfc,html body.touch.fsmode .stage.fs #pfcP{bot
 html body.fsmode .stage.fs.pfoff #pfc,html body.fsmode .stage.fs.pfoff #pfcP{display:none!important}
 body.fsmode #touchbar{z-index:60}
 #touchbar button[data-fs]{min-width:76px}
+
+/* Q peaks card (.res): one row per peak: tick, name, height, element */
+.qtools{display:flex;align-items:center;gap:.5rem;white-space:nowrap;margin:.6rem 0 .4rem;font-size:.85rem;color:var(--mut)}
+.qtools input{width:4.5rem;min-width:0}
+.qlist{max-height:15rem;overflow:auto;display:grid;grid-template-columns:auto auto 1fr auto;gap:.2rem .7rem;align-items:center;font-size:.85rem;margin-bottom:.6rem}
+.qlist .qh{text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+.qlist select{padding:.1rem .35rem;font-size:.8rem}

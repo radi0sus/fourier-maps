@@ -8,33 +8,55 @@ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=v=>{const n=Math.hypot(...v);return v.map(x=>x/n);};
 
-function buildModel(cif){
-  const it=cif.items,L=t=>cif.loops.find(l=>l.tags.includes(t));
-  const r=Math.PI/180,P=k=>num(it['_cell_'+k]);
-  const a=P('length_a'),b=P('length_b'),c=P('length_c'),al=P('angle_alpha'),be=P('angle_beta'),ga=P('angle_gamma');
-  const ca=Math.cos(al*r),cb=Math.cos(be*r),cg=Math.cos(ga*r),sg=Math.sin(ga*r);
+// cell geometry: orthogonalisation matrix M (columns = a, b, c in A), its inverse, volume, reciprocal lengths
+function cellGeom(a,b,c,al,be,ga){
+  const r=Math.PI/180,ca=Math.cos(al*r),cb=Math.cos(be*r),cg=Math.cos(ga*r),sg=Math.sin(ga*r);
   const V=a*b*c*Math.sqrt(1-ca*ca-cb*cb-cg*cg+2*ca*cb*cg);
   const M=[[a,b*cg,c*cb],[0,b*sg,c*(ca-cb*cg)/sg],[0,0,V/(a*b*sg)]],Mi=inv3(M);
   const rs=[b*c*Math.sin(al*r)/V,a*c*Math.sin(be*r)/V,a*b*sg/V];
+  return{cell:{a,b,c,al,be,ga},V,M,Mi,rs};
+}
+// Ueq = 1/3 sum_ij Uij a*_i a*_j (a_i . a_j)  (U as [U11,U22,U33,U23,U13,U12])
+function ueq(g,u){
+  const A=[0,1,2].map(i=>[g.M[0][i],g.M[1][i],g.M[2][i]]),U=[[u[0],u[5],u[4]],[u[5],u[1],u[3]],[u[4],u[3],u[2]]];let s=0;
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)s+=U[i][j]*g.rs[i]*g.rs[j]*dot(A[i],A[j]);return s/3;
+}
+// site symmetry order (number of operators that map the atom onto itself, modulo lattice translations)
+function setStab(m){
+  for(const at of m.atoms){let k=0;for(const o of m.ops){let ok=true;for(let i=0;i<3;i++){const d=o.R[i][0]*at.x[0]+o.R[i][1]*at.x[1]+o.R[i][2]*at.x[2]+o.t[i]-at.x[i];if(Math.abs(d-Math.round(d))>0.002)ok=false;}if(ok)k++;}at.stab=k||1;}
+}
+// OMIT h k l lines of a SHELX instruction text (also the .res embedded in a CIF): those reflections are left out, as in SHELXL
+function shelxOmits(text){
+  const out=[];for(const l of String(text||'').split(/\r?\n/)){const w=l.trim().split(/\s+/);if(w[0].toUpperCase()!=='OMIT'||w.length<4)continue;const h=w.slice(1,4).map(Number);if(h.every(Number.isInteger))out.push(h);}
+  return out;
+}
+function buildModel(cif){
+  const it=cif.items,L=t=>cif.loops.find(l=>l.tags.includes(t));
+  const P=k=>num(it['_cell_'+k]);
+  const g=cellGeom(P('length_a'),P('length_b'),P('length_c'),P('angle_alpha'),P('angle_beta'),P('angle_gamma'));
   const sl=L('_space_group_symop_operation_xyz')||L('_symmetry_equiv_pos_as_xyz');
+  if(!sl)throw new Error('No symmetry operators in this CIF');
   const st=sl.tags.find(t=>/xyz$/.test(t));
   const ops=sl.rows.map(row=>parseSym(row[sl.tags.indexOf(st)]));
   const disp={},dispI={},dl=L('_atom_type_symbol');
   if(dl&&dl.tags.includes('_atom_type_scat_dispersion_real'))for(const w of dl.rows){disp[w[0]]=num(w[dl.tags.indexOf('_atom_type_scat_dispersion_real')]);const k=dl.tags.indexOf('_atom_type_scat_dispersion_imag');if(k>=0)dispI[w[0]]=num(w[k]);}
   const an={},al2=L('_atom_site_aniso_label');
-  if(al2)for(const w of al2.rows){const g=t=>num(w[al2.tags.indexOf('_atom_site_aniso_u_'+t)]);an[w[0]]=[g('11'),g('22'),g('33'),g('23'),g('13'),g('12')];}
-  const sx=L('_atom_site_fract_x'),ix=t=>sx.tags.indexOf(t),atoms=[];
+  if(al2)for(const w of al2.rows){const gu=t=>num(w[al2.tags.indexOf('_atom_site_aniso_u_'+t)]);an[w[0]]=[gu('11'),gu('22'),gu('33'),gu('23'),gu('13'),gu('12')];}
+  const sx=L('_atom_site_fract_x');if(!sx)throw new Error('No atom sites in this CIF');
+  const ix=t=>sx.tags.indexOf(t),atoms=[];
   for(const w of sx.rows){
     const lab=w[ix('_atom_site_label')];let ts=ix('_atom_site_type_symbol')>=0?w[ix('_atom_site_type_symbol')]:lab;
     ts=ts.replace(/[^A-Za-z]/g,'');const el=ts[0].toUpperCase()+ts.slice(1).toLowerCase();
     const oc=ix('_atom_site_occupancy')>=0?num(w[ix('_atom_site_occupancy')]):1;
-    atoms.push({lab,el,x:['x','y','z'].map(q=>num(w[ix('_atom_site_fract_'+q)])),occ:isNaN(oc)?1:oc,
+    const dg=ix('_atom_site_disorder_group')>=0?parseInt(w[ix('_atom_site_disorder_group')],10):0;
+    atoms.push({lab,el,x:['x','y','z'].map(q=>num(w[ix('_atom_site_fract_'+q)])),occ:isNaN(oc)?1:oc,part:isNaN(dg)?0:dg,
       fp:disp[ts]||0,fpp:dispI[ts]||0,Ui:num(w[ix('_atom_site_u_iso_or_equiv')]),Ua:an[lab]||null});
   }
   const wm=/\(([\d.]+)P\)\^2\^\s*\+\s*([\d.]+)P/.exec(it['_refine_ls_weighting_details']||'');
   const ref={R1:num(it._refine_ls_r_factor_gt),wR2:num(it._refine_ls_wr_factor_ref),n:num(it._reflns_number_total),Rint:num(it._diffrn_reflns_av_r_equivalents),dmax:num(it._diffrn_reflns_theta_max)};
-  for(const at of atoms){let k=0;for(const o of ops){let ok=true;for(let i=0;i<3;i++){const d=o.R[i][0]*at.x[0]+o.R[i][1]*at.x[1]+o.R[i][2]*at.x[2]+o.t[i]-at.x[i];if(Math.abs(d-Math.round(d))>0.002)ok=false;}if(ok)k++;}at.stab=k||1;}
-  return{items:it,cell:{a,b,c,al,be,ga},V,M,Mi,rs,ops,atoms,wa:wm?+wm[1]:0,wb:wm?+wm[2]:0,ref,f000cif:num(it._exptl_crystal_f_000),refl:readRefl(cif)};
+  const m=Object.assign(g,{items:it,ops,atoms,qpeaks:[],wa:wm?+wm[1]:0,wb:wm?+wm[2]:0,ref,f000cif:num(it._exptl_crystal_f_000),refl:readRefl(cif),
+    omit:shelxOmits(it._shelx_res_file),src:'CIF',calc:new Set(),notes:[]});
+  setStab(m);return m;
 }
 // F000 = electrons per cell (incl. f'): value from the CIF if given, else summed from the model
 function f000(m){
@@ -60,12 +82,17 @@ const dsq=(g,h)=>{let s=0;for(let i=0;i<3;i++){const v=g.Mi[0][i]*h[0]+g.Mi[1][i
 const hRt=(R,h)=>[0,1,2].map(j=>h[0]*R[0][j]+h[1]*R[1][j]+h[2]*R[2][j]); // R^T h
 const cmp=(a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2];
 
+// representative of the symmetry-equivalent indices (incl. Friedel mates): the largest one
+function canon(m,h){let best=null;
+  for(const o of m.ops){const g=hRt(o.R,h).map(Math.round);
+    for(const sg of[1,-1]){const c=g.map(x=>sg*x+0);if(!best||cmp(c,best)>0)best=c;}}
+  return best;}
+// a reflection is systematically absent when an operator maps h onto itself with a phase shift (used when there are no atoms)
+function sysAbsent(m,h){for(const o of m.ops){const g=hRt(o.R,h);if(g.every((x,i)=>Math.abs(x-h[i])<1e-6)){const p=dot(h,o.t);if(Math.abs(p-Math.round(p))>1e-3)return true;}}return false;}
 function mergeRefl(m){
   const mp=new Map();
   for(const[h,k,l,I,s]of m.refl){
-    if(!(s>0)||isNaN(I))continue;let best=null;
-    for(const o of m.ops){const g=hRt(o.R,[h,k,l]).map(Math.round);
-      for(const sg of[1,-1]){const c=g.map(x=>sg*x+0);if(!best||cmp(c,best)>0)best=c;}}
+    if(!(s>0)||isNaN(I))continue;const best=canon(m,[h,k,l]);
     const key=best.join(),w=1/(s*s);let e=mp.get(key);
     if(!e){e={h:best,sw:0,swi:0,n:0,v:[]};mp.set(key,e);}e.sw+=w;e.swi+=w*I;e.n++;e.v.push(I);e.ws=(e.ws||[]);e.ws.push(w);
   }
@@ -90,26 +117,40 @@ function calcF(m,h){
   return[A,B];
 }
 function prepare(m){
-  let U=mergeRefl(m);let sa=0,sb=0,nm=0;
+  let U=mergeRefl(m);let sa=0,sb=0,nm=0;const nOmit0=U.length;
+  if(m.omit&&m.omit.length){const om=new Set(m.omit.map(h=>canon(m,h).join()));U=U.filter(u=>!om.has(u.h.join()));} // OMIT h k l (SHELX)
+  const nOmit=nOmit0-U.length,nAll=U.length;
+  if(!m.atoms.length){ // no atoms (a .ins before structure solution): only the Patterson map; absences from the operators, scale 1
+    U=U.filter(u=>!sysAbsent(m,u.h));
+    for(const u of U){u.Fc2=0;u.Fc=0;u.phi=0;u.d=1/Math.sqrt(dsq(m,u.h));u.Fo=Math.sqrt(Math.max(u.I,0));nm+=u.v.length;
+      if(u.v.length>1){const mean=u.v.reduce((x,y)=>x+y,0)/u.v.length;for(const x of u.v){sa+=Math.abs(x-mean);sb+=Math.abs(x);}}}
+    return{U,K:1,R1:NaN,wR2:NaN,Rint:sa/sb,nSel:U.filter(u=>u.I>2*u.s).length,nRaw:m.refl.length,nAbs:nAll-U.length,nOmit,red:nm/U.length,noAtoms:true};
+  }
   for(const u of U){const r=calcF(m,u.h);u.Fc2=r[0]*r[0]+r[1]*r[1];}
-  const fmax=Math.max(...U.map(u=>u.Fc2)),nAll=U.length;
+  const fmax=Math.max(...U.map(u=>u.Fc2));
   U=U.filter(u=>u.Fc2>1e-9*fmax); // systematic absences (Fc = 0 by symmetry) are dropped, as SHELXL does
   for(const u of U){const r=calcF(m,u.h);u.Fc2=r[0]*r[0]+r[1]*r[1];u.Fc=Math.sqrt(u.Fc2);u.phi=Math.atan2(r[1],r[0]);
     u.d=1/Math.sqrt(dsq(m,u.h));u.Fo=Math.sqrt(Math.max(u.I,0));nm+=u.v.length;
     if(u.v.length>1){const mean=u.v.reduce((x,y)=>x+y,0)/u.v.length;for(const x of u.v){sa+=Math.abs(x-mean);sb+=Math.abs(x);}}}
   let G=0;{let a=0,b=0;for(const u of U){a+=u.I*u.Fc2;b+=u.I*u.I;}G=a/b;}
   const wt=u=>{const P=(Math.max(u.I*G,0)+2*u.Fc2)/3,s=u.s*G;return 1/(s*s+(m.wa*P)**2+m.wb*P);};
-  for(let it=0;it<6;it++){let a=0,b=0;for(const u of U){const w=wt(u);a+=w*u.I*u.Fc2;b+=w*u.I*u.I;}G=a/b;} // SHELXL-like OSF on F^2
+  if(m.qUsed){let a=0,b=0;for(const u of U){a+=u.Fo*u.Fc;b+=u.Fo*u.Fo;}G=(a/b)**2;} // crude model from Q peaks: plain |F| scale (the weighted F² fit is unstable there)
+  else for(let it=0;it<6;it++){let a=0,b=0;for(const u of U){const w=wt(u);a+=w*u.I*u.Fc2;b+=w*u.I*u.I;}G=a/b;} // SHELXL-like OSF on F^2
   let nw=0,dw=0,rn=0,rd=0,ng=0;
   for(const u of U){const w=wt(u),f2=u.I*G;nw+=w*(f2-u.Fc2)**2;dw+=w*f2*f2;
     if(f2>2*u.s*G){const f=Math.sqrt(f2);rn+=Math.abs(f-u.Fc);rd+=f;ng++;}}
-  return{U,K:Math.sqrt(G),R1:rn/rd,wR2:Math.sqrt(nw/dw),Rint:sa/sb,nSel:ng,nRaw:m.refl.length,nAbs:nAll-U.length,red:nm/U.length};
+  return{U,K:Math.sqrt(G),R1:rn/rd,wR2:Math.sqrt(nw/dw),Rint:sa/sb,nSel:ng,nRaw:m.refl.length,nAbs:nAll-U.length,nOmit,red:nm/U.length};
 }
+// an atom, or a Q peak of a .res (Q peaks can define the plane and end a profile line)
+function findSite(m,l){return m.atoms.find(x=>x.lab===l)||(m.qpeaks||[]).find(x=>x.lab===l);}
 function planeFrame(m,labels,off=0){
-  const P=labels.map(l=>{const a=m.atoms.find(x=>x.lab===l);if(!a)throw new Error('Atom not found: '+l);return mv(m.M,a.x);});
+  const P=labels.map(l=>{const a=findSite(m,l);if(!a)throw new Error('Atom not found: '+l);return mv(m.M,a.x);});
   const o=[0,1,2].map(i=>(P[0][i]+P[1][i]+P[2][i])/3),e1=unit(P[1].map((v,i)=>v-P[0][i]));
   const n=unit(cross(e1,P[2].map((v,i)=>v-P[0][i]))),e2=cross(n,e1);return{o:o.map((v,i)=>v+off*n[i]),e1,e2,n}; // off = parallel shift of the section along its normal (A)
 }
+// bonds between two atom images: SHELX PART rules (also for _atom_site_disorder_group of a CIF).
+// Different non-zero parts are never bonded; a negative part is not bonded to another symmetry image of a non-zero part.
+function bondOK(p,q){const a=p.part||0,b=q.part||0;if(a&&b){if(a!==b)return false;if((a<0||b<0)&&p.img!==q.img)return false;}return true;}
 // ---- live view: the density is computed ONCE as a 3D grid (FFT); sections are then cut out by interpolation ----
 function volTerms(m,pr,dmin){ // half-sphere reflections with phase; Fo and Fc amplitudes kept separately
   const T=new Map();
@@ -218,11 +259,11 @@ function overlay(m,fr,ext,slab=0.4){ // atoms (symmetry copies + cell translatio
   for(const su of[-R,R])for(const sv of[-R,R])for(const sn of[-slab,slab]){
     const f=mv(m.Mi,[0,1,2].map(i=>fr.o[i]+su*fr.e1[i]+sv*fr.e2[i]+sn*fr.n[i]));
     for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],f[i]);hi[i]=Math.max(hi[i],f[i]);}}
-  for(const at of m.atoms)for(const o of m.ops){
+  for(const at of m.atoms)m.ops.forEach((o,oi)=>{
     const x0=[0,1,2].map(i=>dot(o.R[i],at.x)+o.t[i]);
     for(let tx=Math.ceil(lo[0]-x0[0]);tx<=Math.floor(hi[0]-x0[0]);tx++)for(let ty=Math.ceil(lo[1]-x0[1]);ty<=Math.floor(hi[1]-x0[1]);ty++)for(let tz=Math.ceil(lo[2]-x0[2]);tz<=Math.floor(hi[2]-x0[2]);tz++){
       const c=mv(m.M,[x0[0]+tx,x0[1]+ty,x0[2]+tz]),d=c.map((v,i)=>v-fr.o[i]),u=dot(d,fr.e1),v=dot(d,fr.e2);
       if(Math.abs(dot(d,fr.n))>=slab||Math.abs(u)>=R||Math.abs(v)>=R)continue;
-      const key=Math.round(u*20)+','+Math.round(v*20);if(seen.has(key))continue;seen.add(key);out.push({u,v,el:at.el,lab:at.lab,c,dz:dot(d,fr.n)});}}
+      const key=Math.round(u*20)+','+Math.round(v*20)+(at.q?'q':'');if(seen.has(key))continue;seen.add(key);out.push({u,v,el:at.el,lab:at.lab,c,dz:dot(d,fr.n),part:at.part||0,img:oi+':'+tx+','+ty+','+tz,h:at.h});}});
   return out;
 }

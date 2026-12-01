@@ -2,17 +2,17 @@
 <html lang="en"><head><meta charset="utf-8"><title>Fourier &amp; Patterson maps</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="static/css/style.css"></head>
-<body><div id="dropveil" hidden>Drop the CIF anywhere</div><div class="app-shell">
+<body><div id="dropveil" hidden>Drop the CIF, or .res / .ins + .hkl, anywhere</div><div class="app-shell">
 <aside class="sidebar">
 <header class="app-brand"><h1>Fourier &amp; Patterson maps</h1>
-<p class="sub">Fourier contour maps (Fo&minus;Fc, Fo, Fc) from a CIF with reflection data &middot; runs entirely in your browser</p></header>
-<label id="drop" class="filebar tip-below" data-tip="Choose a CIF, or drop one anywhere in this window. It needs the model (cell, symmetry, atoms, ADPs) plus reflection data (_shelx_hkl_file, _refln or _diffrn_refln)."><input type="file" id="file" accept=".cif" hidden><span class="fb-btn">Open CIF</span><span id="dzname" class="dz-name ph">or drop a CIF anywhere</span></label>
+<p class="sub">Fourier contour maps (Fo&minus;Fc, Fo, Fc) from a CIF with reflection data or a SHELX .res / .ins with its .hkl &middot; runs entirely in your browser</p></header>
+<label id="drop" class="filebar tip-below" data-tip="Choose a CIF, or a SHELX .res / .ins together with its .hkl (select both files, or drop them together anywhere in this window; one after the other works too). A CIF needs the model (cell, symmetry, atoms, ADPs) plus reflection data (_shelx_hkl_file, _refln or _diffrn_refln). A .ins without atoms gives the Patterson map only."><input type="file" id="file" accept=".cif,.res,.ins,.hkl" multiple hidden><span class="fb-btn">Open file</span><span id="dzname" class="dz-name ph">or drop CIF / .res + .hkl anywhere</span></label>
 <div id="strline" class="strline" hidden data-tip="Formula, space group and Z of the structure (details in the Structure card)."></div>
 <details class="card" data-key="structure" open><summary>Structure</summary><div class="card-body">
- <div id="strBody"><div class="hint">Load a CIF to see cell, space group and composition.</div></div>
+ <div id="strBody"><div class="hint">Load a CIF (or .res + .hkl) to see cell, space group and composition.</div></div>
  <div class="opts" style="margin-top:.6rem"><div class="btns"><button id="strCopy" class="ghost" disabled data-tip="Copies all lines of this card as text.">Copy</button></div></div>
 </div></details>
-<div class="tabs" role="tablist"><button class="tab on" data-tab="fourier" data-tip="Fo/Fc/difference Fourier contour maps in the plane of three atoms.">Fourier map</button><button class="tab" data-tab="patterson" data-tip="Patterson map P(u,v,w) from |F|² (no phases): sections u, v or w = const, with Harker lines and planes.">Patterson map</button></div>
+<div class="tabs" role="tablist"><button class="tab on" data-tab="fourier" id="tabFourier" data-tip="Fo/Fc/difference Fourier contour maps in the plane of three atoms.">Fourier map</button><button class="tab" data-tab="patterson" data-tip="Patterson map P(u,v,w) from |F|² (no phases): sections u, v or w = const, with Harker lines and planes.">Patterson map</button></div>
 <div id="side-fourier" class="side-tab">
 <details class="card" data-key="f-plane" open><summary>Plane</summary><div class="card-body">
   <div class="row3" data-tip="Three atoms that define the section plane. The map is drawn in the plane through them, centred on their midpoint."><select id="a1"></select><select id="a2"></select><select id="a3"></select></div>
@@ -44,6 +44,14 @@
  </div>
 </div>
 </div></details>
+<details class="card" data-key="f-q" id="qCard" hidden open><summary>Q peaks</summary><div class="card-body">
+  <div class="hint">Maxima of the difference map (SHELXL) or of the structure solution, not atoms. Ticked peaks are used as atoms in Fc (occupancy 1, Uiso 0.05); the element can be changed per peak. Q peaks can also define the plane and end a profile line.</div>
+  <div class="opts"><label class="switch" data-tip="Q peaks that are not in Fc: small crosses with their names, drawn when they lie within the atom slab. Thin dashed lines go to atoms closer than 1.6 Å."><input type="checkbox" id="showQ" checked><span>Show in the map</span></label></div>
+  <div class="qtools" data-tip="Ticks all Q peaks at least this high (height as in the file: e/Å³ after SHELXL, an arbitrary scale after a structure solution) and unticks the others. Nothing changes until you press the button below."><span>Height &ge;</span><input type="number" id="qMin" step="any"><button id="qPick" class="ghost">Tick</button><button id="qNone" class="ghost">None</button></div>
+  <div id="qList" class="qlist"></div>
+  <div class="btns"><button id="qApply" disabled data-tip="Recomputes structure factors, R values and the maps with the ticked Q peaks as atoms. They then also appear in the plane lists and in the Model card (simulated refinement), and in the Patterson vectors.">Use ticked peaks in Fc</button></div>
+  <div class="hint" id="qStat"></div>
+ </div></details>
 <details class="card" data-key="f-profile"><summary>Profile</summary><div class="card-body">
   <div class="hint">Shift + drag on the map from atom to atom. The ends snap to atoms (also to atoms beside the section) and the profile follows the line in 3D. The curves are electron density; peak height depends on Z, ADP and resolution, it is not the electron count.</div>
   <label class="sl" data-tip="The line is continued beyond both end atoms by this length, so that you see the density falling to the baseline."><span>Extension <output id="pfextOut"></output></span><input id="pfext" type="range" min="0" max="3" step="0.25" value="1" data-u=" &Aring;"></label>
@@ -131,18 +139,18 @@
 <canvas id="cv" width="800" height="800"></canvas>
 <div id="freadout" class="hint ro"></div>
 <canvas id="pfc" hidden></canvas>
-<section class="card" data-tip="Merging and refinement statistics of this tool, next to the values stored in the CIF (Rint, R1, wR2, unique reflections)."><h2>Log</h2><div id="info" class="info">Load a CIF to start.</div></section>
+<section class="card" data-tip="Merging and refinement statistics of this tool, next to the values stored in the CIF (Rint, R1, wR2, unique reflections)."><h2>Log</h2><div id="info" class="info">Load a CIF, or a .res / .ins with its .hkl, to start.</div></section>
 </div>
 <div id="main-patterson" class="stage" hidden>
 <canvas id="cvp" width="800" height="800"></canvas>
 <div id="preadout" class="hint ro"></div>
 <canvas id="pfcP" hidden></canvas>
-<section class="card"><h2>Log</h2><div id="pinfo" class="info">Load a CIF to start.</div></section>
+<section class="card"><h2>Log</h2><div id="pinfo" class="info">Load a CIF, or a .res / .ins with its .hkl, to start.</div></section>
 </div>
 </main>
 </div>
-<script src="static/js/cif.js"></script><script src="static/js/hkl-parser.js"></script><script src="static/js/scattering-factors.js"></script>
-<script src="static/js/map.js"></script><script src="static/js/app.js"></script><script src="static/js/simulate.js"></script><script src="static/js/orient.js"></script><script src="static/js/profile.js"></script><script src="static/js/readout.js"></script><script src="static/js/info.js"></script><script src="static/js/patterson.js"></script><script src="static/js/ui.js"></script>
+<script src="static/js/cif.js"></script><script src="static/js/hkl-parser.js"></script><script src="static/js/scattering-factors.js"></script><script src="static/js/dispersion-table.js"></script><script src="static/js/hall-symbol-parser.js"></script><script src="static/js/hall-symbols-data.js"></script>
+<script src="static/js/map.js"></script><script src="static/js/shelx.js"></script><script src="static/js/app.js"></script><script src="static/js/qpeaks.js"></script><script src="static/js/simulate.js"></script><script src="static/js/orient.js"></script><script src="static/js/profile.js"></script><script src="static/js/readout.js"></script><script src="static/js/info.js"></script><script src="static/js/patterson.js"></script><script src="static/js/ui.js"></script>
 <script src="static/js/touch.js"></script>
 <script src="static/js/fullscreen.js"></script>
 </body></html>

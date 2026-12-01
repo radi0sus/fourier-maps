@@ -108,8 +108,11 @@ const vecText=(v,wmax)=>`${vecName(v)}${v.self?' (atom with its own image)':''}$
 // Wilson-type normalisation: <|F|^2>(s) = exp(a + slope*s^2) * sum_j f_j^2 ; E^2 - 1 gives a sharpened, origin-removed Patterson
 function wilson(){
   const U=prep.U,K2=prep.K*prep.K,els=[...new Set(model.atoms.map(a=>a.el))];
+  const cc=!model.atoms.length&&model.cellContent?Object.entries(model.cellContent):null; // no atoms (.ins before the solution): composition from UNIT
+  if(cc)for(const[e]of cc)if(!els.includes(e))els.push(e);
   for(const u of U){const s2=1/(4*u.d*u.d),fe={};for(const e of els)fe[e]=f0(e,s2);let S=0;
-    for(const at of model.atoms){const f=fe[at.el]+at.fp;S+=model.ops.length*at.occ/at.stab*(f*f+at.fpp*at.fpp);}u.S=S;u.s2=s2;}
+    if(cc)for(const[e,n]of cc)S+=n*fe[e]*fe[e];
+    else for(const at of model.atoms){const f=fe[at.el]+at.fp;S+=model.ops.length*at.occ/at.stab*(f*f+at.fpp*at.fpp);}u.S=S;u.s2=s2;}
   const idx=U.map((_,i)=>i).sort((a,b)=>U[a].s2-U[b].s2),nb=Math.max(1,Math.min(20,Math.floor(U.length/60))),X=[],Y=[];
   for(let b=0;b<nb;b++){const lo=Math.floor(b*U.length/nb),hi=Math.floor((b+1)*U.length/nb);let si=0,ss=0,s2=0,n=0;
     for(let q=lo;q<hi;q++){const u=U[idx[q]];si+=u.I*K2;ss+=u.S;s2+=u.s2;n++;}
@@ -278,7 +281,7 @@ const live=()=>{if(!ppend){ppend=true;requestAnimationFrame(()=>{ppend=false;pre
 const quick=()=>{pq=true;clearTimeout(pqt);pqt=setTimeout(()=>{pq=false;live();},150);};
 function recompute(){clearTimeout(pdT);pdT=setTimeout(()=>{if(!model||!prep||!active)return;computeP();prender();},150);}
 function ensure(){
-  if(!model||!prep){$('pinfo').textContent='Load a CIF first (drop zone above).';return;}
+  if(!model||!prep){$('pinfo').textContent='Load a CIF, or a .res / .ins with its .hkl, first (drop zone above).';return;}
   if(!pvol){$('pinfo').textContent='Computing Patterson map ...';setTimeout(()=>{computeP();prender();},20);}else prender();
 }
 function setMode(){ // sensible defaults per coefficient type

@@ -1,17 +1,35 @@
 # Fourier maps
 
-Browser tool for Fourier contour maps (Fo-Fc, Fo, Fc) and Patterson maps from a CIF with reflection data.
+Browser tool for Fourier contour maps (Fo-Fc, Fo, Fc) and Patterson maps from a CIF with reflection data,
+or from a SHELX `.res` / `.ins` together with its `.hkl`.
 No server, no build step: unzip, keep the folder structure, open `index.html`.
 
 ```
 fourier-maps/
   index.html
   static/css/style.css
-  static/js/{cif,hkl-parser,scattering-factors,map,app,simulate,orient,profile,readout,info,patterson,touch,fullscreen}.js
+  static/js/{cif,hkl-parser,scattering-factors,dispersion-table,hall-symbol-parser,hall-symbols-data,map,shelx,app,simulate,orient,profile,readout,info,patterson,ui,touch,fullscreen}.js
 ```
 
 Reads `_shelx_hkl_file`, `_refln` and `_diffrn_refln` data. Fc is computed from the model in the CIF
 (IT92 form factors, anisotropic ADPs, f', f'', special positions); weights follow `_refine_ls_weighting_details`.
+
+OMIT h k l lines (in a .res / .ins, or in the `_shelx_res_file` of a CIF) leave those reflections out, as in SHELXL.
+
+## SHELX .res / .ins + .hkl
+
+Select both files in *Open file*, or drop them together (one after the other works too: the first waits for its partner; a new .res of the same name reuses the .hkl). If both a .res and a .ins are given, the .res is used.
+
+- Read: CELL, ZERR, LATT + SYMM (expanded to all operators), SFAC (short and long form), DISP, UNIT, FVAR, the first WGHT, TEMP, SIZE, OMIT, HKLF 4 (with matrix and scale), PART, RESI, the atoms and the REM lines with R1, wR2, GooF and parameters. Restraints, AFIX and the like are not needed and skipped.
+- Atoms: free variables (21.0, −21.0, 10.5, …) are resolved with FVAR; negative Uiso of riding H atoms becomes |U| × Ueq of the atom before; the SHELX sof (which contains the site multiplicity) is turned into the chemical occupancy.
+- f′, f″: from DISP if given, otherwise from International Tables Vol. C Table 4.2.6.8 for the wavelength in CELL (within 1 %: Cu, Mo, Ag Kα and the other laboratory lines), the same values SHELXL uses. Three misprinted signs of the book are corrected (see `dispersion-table.js`). Other wavelengths without DISP: f′ = f″ = 0, with a note in the log.
+- Structure card: only what the file holds or what follows from it. Space group (from the operators, compared with the 530 Hall settings), formula, formula weight, F(000) and density (from UNIT and Z) are marked *(calc.)*. R values of the file are shown as ".res".
+- Q peaks (also after END) are kept apart from the atoms. They are listed in the log (height, nearest atom) and drawn as small crosses in the map. They can define the plane (Plane card, group "Q peaks"; also Ctrl/Cmd + click) and end a profile line.
+- *Q peaks* card: tick peaks (one by one, or all above a height) and choose their element; *Use ticked peaks in Fc* recomputes everything with them as atoms (occupancy 1, Uiso 0.05). They then also show up in the Model card, so the simulated refinement works with them too.
+- Only Q peaks (fresh from the structure solution): the peaks above the largest gap in height are ticked from the start (element from their SFAC number, usually C), so there are phases and a Fourier map; such a model is scaled with a plain |F| fit.
+- No atoms and no Q peaks (a .ins before the solution): the Patterson map only (Wilson scaling from UNIT); the Fourier tab is switched off.
+- Bonds follow the PART rules of SHELXL (also for `_atom_site_disorder_group` in a CIF): different non-zero parts are not bonded.
+- Not applied: HKLF 5 (twin components), BASF, EXTI, SWAT. In a .res the first WGHT already holds SHELXL's suggestion for the next cycle, so wR2 can differ slightly from the REM value.
 
 Live view: after loading a CIF the Fo and Fc densities are computed once as a 3D grid (FFT, a few tenths of a second).
 Sections (plane atoms, offset, width, grid, map type, contour step, colours) are then cut out of that grid by tricubic

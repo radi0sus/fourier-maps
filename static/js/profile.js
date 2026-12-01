@@ -195,9 +195,9 @@ const FP=makeProfile({
   note:()=>$('type').value.endsWith('_abs')?', absolute density (with F000)':', density relative to the cell mean',
   sampler:()=>makeSampler(vol,$('type').value.endsWith('_abs')?f000(model).v/model.V:0,1),
   view:()=>last&&last[5]?{fr:last[5],ext:last[2]}:null,
-  pts:()=>model.atoms.flatMap(a=>model.ops.map(o=>({f:[0,1,2].map(i=>dot(o.R[i],a.x)+o.t[i]),lab:a.lab}))),
+  pts:()=>model.atoms.concat(model.qpeaks||[]).flatMap(a=>model.ops.map(o=>({f:[0,1,2].map(i=>dot(o.R[i],a.x)+o.t[i]),lab:a.lab}))),
   cands:(P,u,v,fr)=>{ // atoms of the section, and the molecule around it (also the parts beside the section)
-    const cand=last[3].map(a=>({lab:a.lab,c:a.c,u:a.u,v:a.v,w:a.dz}));
+    const cand=last[3].concat(qOver||[]).map(a=>({lab:a.lab,c:a.c,u:a.u,v:a.v,w:a.dz})); // atoms and the Q peaks drawn
     if(window.OrientCore){try{for(const a of OrientCore.molecule().atoms){const p=proj(fr,a.c);cand.push({lab:a.lab,c:a.c,u:p.u,v:p.v,w:p.w});}}catch(_){}}
     return cand;
   },

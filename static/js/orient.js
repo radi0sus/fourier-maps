@@ -14,7 +14,7 @@ const rodrigues=(a,t)=>{const c=Math.cos(t),s=Math.sin(t),x=a[0],y=a[1],z=a[2],k
 // ---- the frame of the section: plane through three points (atoms of the list, or picked atoms), then turned by R ----
 function basePoints(m,labels){
   if(O.custom)return O.custom.pts;
-  return labels.map(l=>{const a=m.atoms.find(x=>x.lab===l);if(!a)throw new Error('Atom not found: '+l);return mv(m.M,a.x);});
+  return labels.map(l=>{const a=findSite(m,l);if(!a)throw new Error('Atom not found: '+l);return mv(m.M,a.x);});
 }
 function baseFrame(P){
   const o=[0,1,2].map(i=>(P[0][i]+P[1][i]+P[2][i])/3),e1=unit(P[1].map((v,i)=>v-P[0][i]));
@@ -31,13 +31,13 @@ function molecule(b){
   if(O.mol&&O.molKey===key)return O.mol;
   const R=14,lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9],cand=[],seen=new Set();
   for(const sx of[-1,1])for(const sy of[-1,1])for(const sz of[-1,1]){const f=mv(model.Mi,[b.o[0]+sx*R,b.o[1]+sy*R,b.o[2]+sz*R]);for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],f[i]);hi[i]=Math.max(hi[i],f[i]);}}
-  for(const at of model.atoms)for(const o of model.ops){
+  for(const at of model.atoms)model.ops.forEach((o,oi)=>{
     const x0=[0,1,2].map(i=>dot(o.R[i],at.x)+o.t[i]);
     for(let tx=Math.ceil(lo[0]-x0[0]);tx<=Math.floor(hi[0]-x0[0]);tx++)for(let ty=Math.ceil(lo[1]-x0[1]);ty<=Math.floor(hi[1]-x0[1]);ty++)for(let tz=Math.ceil(lo[2]-x0[2]);tz<=Math.floor(hi[2]-x0[2]);tz++){
       const c=mv(model.M,[x0[0]+tx,x0[1]+ty,x0[2]+tz]);if(Math.hypot(c[0]-b.o[0],c[1]-b.o[1],c[2]-b.o[2])>R)continue;
-      const k=at.lab+'|'+c.map(v=>Math.round(v*50)).join(',');if(seen.has(k))continue;seen.add(k);cand.push({lab:at.lab,el:at.el,c});}}
+      const k=at.lab+'|'+c.map(v=>Math.round(v*50)).join(',');if(seen.has(k))continue;seen.add(k);cand.push({lab:at.lab,el:at.el,c,part:at.part||0,img:oi+':'+tx+','+ty+','+tz});}});
   let seed=0,sd=1e9;cand.forEach((a,i)=>{const d=Math.hypot(a.c[0]-b.P0[0],a.c[1]-b.P0[1],a.c[2]-b.P0[2]);if(d<sd){sd=d;seed=i;}});
-  const rad=a=>RAD[a.el]||1.4,bonded=(p,q)=>Math.hypot(p.c[0]-q.c[0],p.c[1]-q.c[1],p.c[2]-q.c[2])<rad(p)+rad(q)+0.4;
+  const rad=a=>RAD[a.el]||1.4,bonded=(p,q)=>bondOK(p,q)&&Math.hypot(p.c[0]-q.c[0],p.c[1]-q.c[1],p.c[2]-q.c[2])<rad(p)+rad(q)+0.4;
   const inC=new Set([seed]),queue=[seed],bonds=[];
   while(queue.length){const i=queue.pop();for(let j=0;j<cand.length;j++){if(j===i||!bonded(cand[i],cand[j]))continue;
     if(i<j||!inC.has(j))bonds.push([i,j]);if(!inC.has(j)){inC.add(j);queue.push(j);}}}
@@ -89,7 +89,7 @@ const turn=(dx,dy,k)=>{ // dx, dy: pointer movement in px, k: radians per px. Th
 function pick(e){
   const fr=last&&last[5];if(!fr||!O.base)return;
   const{u,v}=evUV(cv,e,last[2]);
-  const cand=last[3].map(a=>({lab:a.lab,c:a.c,u:a.u,v:a.v,w:a.dz}));
+  const cand=last[3].concat(qOver||[]).map(a=>({lab:a.lab,c:a.c,u:a.u,v:a.v,w:a.dz})); // atoms and drawn Q peaks
   for(const a of molecule(O.base).atoms){const d=[0,1,2].map(i=>a.c[i]-fr.o[i]);cand.push({lab:a.lab,c:a.c,u:dot(d,fr.e1),v:dot(d,fr.e2),w:dot(d,fr.n)});}
   let best=null,bd=0.8;for(const a of cand){const s=Math.hypot(a.u-u,a.v-v)+0.15*Math.abs(a.w);if(s<bd){bd=s;best=a;}}
   if(!best)return;
