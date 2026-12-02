@@ -133,14 +133,27 @@ function render(){
   }catch(err){$('info').textContent='Error: '+err.message;}
 }
 const live=()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;render();});}};
-['a1','a2','a3','off','slab','zoom','gstep','cstep','type','showAtoms','showQ','showLegend','cm0','cm1'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
+// atoms in the map: 'none', 'slab' (atoms and bonds within the atom slab) or 'mol' (slab + the bonded molecule, orient.js)
+window.atomMode=()=>(document.querySelector('input[name=atmode]:checked')||{value:'slab'}).value;
+// colour scale of the blue/red shading: auto = max |ρ| of the section; fixed = a value per map type (log slider 0.01 … 100 e/Å³),
+// kept across files, so maps of different refinement stages are coloured alike
+const CS={fix:{}},csFromPos=p=>10**(-2+4*p/1000),csToPos=v=>Math.round(Math.min(1000,Math.max(0,(Math.log10(v)+2)*250)));
+const csFmt=v=>v>=10?v.toFixed(1):v>=0.1?v.toFixed(2):v.toFixed(3);
+function csSync(vm,auto){$('csat').value=csToPos(vm);$('csatVal').textContent=(auto?'auto · ':'')+csFmt(vm)+' e/Å³';}
+$('csat').addEventListener('input',()=>{$('csAuto').checked=false;CS.fix[$('type').value]=csFromPos(+$('csat').value);live();}); // moving the slider fixes the scale
+$('csAuto').addEventListener('change',()=>{if(!$('csAuto').checked&&last)CS.fix[$('type').value]=CS.last||1;live();});
+const csEnable=()=>{const col=$('cm1').checked;$('csat').disabled=!col;$('csAuto').disabled=!col;$('csatBox').style.opacity=col?'':'.5';};
+['cm0','cm1'].forEach(id=>$(id).addEventListener('change',csEnable));csEnable();
+['a1','a2','a3','off','slab','zoom','gstep','cstep','type','am0','am1','am2','showQ','showLegend','cm0','cm1'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
 $('dmin').addEventListener('input',()=>{clearTimeout(dTimer);dTimer=setTimeout(()=>{if(!model||!model.atoms.length)return;computeVolume();render();},150);});
 function draw(mp,cs,ext,atoms,type){
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg'),bg=css.getPropertyValue('--bg'),mut=css.getPropertyValue('--mut');
   const W=cv.width,H=cv.height,S=Math.min(W,H)/(2*ext),ux=u=>W/2+u*S,vy=v=>H/2-v*S,sx=i=>ux(-mp.eu+i*mp.gs),sy=j=>vy(-mp.ev+j*mp.gs); // S: px per Å, same along u and v
   ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
   let mn=1e9,mx=-1e9;for(const x of mp.g){if(x<mn)mn=x;if(x>mx)mx=x;}
-  const col=document.querySelector('input[name=cmode]:checked').value==='col',vm=Math.max(Math.abs(mn),Math.abs(mx))||1;
+  const col=document.querySelector('input[name=cmode]:checked').value==='col',vAuto=Math.max(Math.abs(mn),Math.abs(mx))||1,csAuto=$('csAuto').checked;
+  CS.last=vAuto;if(!csAuto&&!(CS.fix[type]>0))CS.fix[type]=vAuto; // first fixed value of a map type: the current maximum
+  const vm=csAuto?vAuto:CS.fix[type];csSync(vm,csAuto);
   if(col){ // shaded density: blue = positive, red = negative, background colour = zero
     const n=mp.nu,nv=mp.nv;if(!offc||offc.width!==n||offc.height!==nv){offc=document.createElement('canvas');offc.width=n;offc.height=nv;}const off=offc,o=off.getContext('2d'),im=o.createImageData(n,nv),b=hexRGB(bg);
     for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=mp.g[j*n+i]/vm,c=t>=0?[47,109,246]:[224,59,59],a=Math.min(1,Math.abs(t))**0.7,p=((nv-1-j)*n+i)*4;
@@ -153,7 +166,7 @@ function draw(mp,cs,ext,atoms,type){
   [[0,[]],[1,[6,4]],[2,[1.5,3.5]]].forEach(([t,dash])=>{const S=segs[t];if(!S.n)return;ctx.setLineDash(dash);ctx.beginPath();
     for(let q=0;q<S.n;q+=4){ctx.moveTo(sx(S.a[q]),sy(S.a[q+1]));ctx.lineTo(sx(S.a[q+2]),sy(S.a[q+3]));}ctx.stroke();});
   ctx.globalAlpha=1;ctx.setLineDash([]);ctx.font='13px system-ui';ctx.textAlign='center';ctx.strokeStyle=mut;ctx.lineWidth=2.5;
-  const sl=+$('slab').value||0.4,miss=window.simMissing||(()=>false),at0=$('showAtoms').checked?atoms.filter(a=>miss(a.lab)||Math.abs(a.dz)<sl):[],at2=at0.filter(a=>!miss(a.lab));
+  const sl=+$('slab').value||0.4,miss=window.simMissing||(()=>false),at0=atomMode()!=='none'?atoms.filter(a=>miss(a.lab)||Math.abs(a.dz)<sl):[],at2=at0.filter(a=>!miss(a.lab));
   if(window.orientDraw)orientDraw(ux,vy,fg,bg,mut); // molecule skeleton, picked atoms, pivot
   if(window.profileDraw)profileDraw(ux,vy,fg,bg,mut); // profile line
   for(let i=0;i<at2.length;i++)for(let j=i+1;j<at2.length;j++){const p=at2[i],q=at2[j];
@@ -179,10 +192,11 @@ function draw(mp,cs,ext,atoms,type){
     if(col){const g=ctx.createLinearGradient(bx+10,0,bx+150,0),b=hexRGB(bg);
       for(let k=0;k<=8;k++){const t=k/4-1,c=t>=0?[47,109,246]:[224,59,59],a=Math.abs(t)**0.7;g.addColorStop(k/8,`rgb(${[0,1,2].map(i=>Math.round(b[i]+(c[i]-b[i])*a)).join()})`);}
       ctx.fillStyle=g;ctx.fillRect(bx+10,by+28,140,10);ctx.strokeStyle=mut;ctx.strokeRect(bx+10,by+28,140,10);
-      ctx.fillStyle=fg;ctx.textAlign='left';ctx.fillText('−'+vm.toFixed(2),bx+10,by+54);ctx.textAlign='center';ctx.fillText('0',bx+80,by+54);ctx.textAlign='right';ctx.fillText('+'+vm.toFixed(2),bx+150,by+54);ctx.textAlign='left';}
+      ctx.fillStyle=fg;ctx.textAlign='left';ctx.fillText('−'+vm.toFixed(2),bx+10,by+54);ctx.textAlign='center';ctx.fillText('0',bx+80,by+54);ctx.textAlign='right';ctx.fillText('+'+vm.toFixed(2),bx+150,by+54);ctx.textAlign='left';
+      ctx.fillStyle=mut;ctx.fillText(csAuto?'auto scale':'fixed scale',bx+160,by+54);}
     ctx.fillStyle=fg;ctx.fillText(`step ${cs} e/Å³`,col?bx+160:bx+10,col?by+37:by+42);
   }
-  return `map range ${mn.toFixed(2)} … ${mx.toFixed(2)} e/Å³, contour step ${cs} (solid +, dashed −, dotted 0)`;
+  return `map range ${mn.toFixed(2)} … ${mx.toFixed(2)} e/Å³, contour step ${cs} (solid +, dashed −, dotted 0)`+(col?`, colour scale ±${csFmt(vm)} e/Å³ (${csAuto?'auto':'fixed'})`:'');
 }
 
 // PNG export of the canvas as displayed

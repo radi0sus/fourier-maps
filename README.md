@@ -20,7 +20,7 @@ OMIT h k l lines (in a .res / .ins, or in the `_shelx_res_file` of a CIF) leave 
 
 The plane goes through three sites; they must be at different places and not on one line (largest angle of the triangle below 178°). Otherwise the plane is not changed: the lists go back to the last plane and the log says why. The same holds for Cmd/Ctrl/Alt + click picks.
 
-An atom chosen twice (or three times) in the lists stands for another symmetry image of it: the one closest to the other plane atoms, i.e. from the same molecule, that is not at the same place and not on a line with them. The log names it with its symmetry operator, e.g. `Atom 3: N1′ = symmetry image (y-1/4, x+1/4, -z+1/4), 2.00 Å from Cu1` (Cu1, N1, N1 gives the CuN₄ plane). For a particular image, pick it in the map with Cmd/Ctrl/Alt + click (with *Show molecule* all images around are visible).
+An atom chosen twice (or three times) in the lists stands for another symmetry image of it: the one closest to the other plane atoms, i.e. from the same molecule, that is not at the same place and not on a line with them. The log names it with its symmetry operator, e.g. `Atom 3: N1′ = symmetry image (y-1/4, x+1/4, -z+1/4), 2.00 Å from Cu1` (Cu1, N1, N1 gives the CuN₄ plane). For a particular image, pick it in the map with Cmd/Ctrl/Alt + click (with *Atoms: Molecule* all images around are visible).
 
 ## Scale factor
 
@@ -50,6 +50,10 @@ Sections (plane atoms, offset, width, grid, map type, contour step, colours) are
 interpolation in a few milliseconds, so the map follows every control without a calculate button. Only a change of the
 resolution limit recomputes the 3D grid.
 
+Atoms in the map (Plane card): *Off* (density only), *In slab* (atoms and bonds within the atom slab) or *Molecule* (in addition the whole bonded molecule as a pale skeleton with names).
+
+Colour scale (Map card, blue/red mode): with *Auto* the colours saturate at the strongest point of the section, so the scale changes with every model or file. Moving the *Colour scale ±* slider fixes it (one value per map type, 0.01 … 100 e/Å³, logarithmic); the fixed value is kept when the next file is loaded, so maps of successive refinement stages are coloured alike. The log under the map has a limited height and scrolls.
+
 Mouse: drag the map to pan, wheel to zoom around the pointer, double-click to reset the view.
 
 Performance: while dragging or moving a slider a cheap preview is drawn (coarser grid, trilinear); the full-quality map follows 150 ms after the last change. Atoms are generated for the visible region only, so panning never runs out of atoms.
@@ -64,7 +68,7 @@ Under the map: a live read-out with the fractional coordinates at the pointer an
 
 ## Turning the section
 
-The plane atoms of the list are only a starting point. **Cmd / Ctrl / Alt + drag** turns the section around the midpoint of its three atoms (dragging over the whole width = 180°); the map is cut from the 3D grid, so any plane works. While the key is held (or with *Show molecule*) the bonded molecule around the centre is drawn as a pale skeleton with atom names, also the parts outside the atom slab, so you can see which atoms you are looking at. **Cmd / Ctrl / Alt + click** picks atoms (the clicked symmetry images); the third pick defines a new plane and brings it into the picture plane. *Reset tilt* turns back; choosing atoms from the lists goes back to a plane through those atoms. The log shows the angle against the atom plane. Plain click / Shift+click still add / remove atoms of the model in the simulated refinement.
+The plane atoms of the list are only a starting point. **Cmd / Ctrl / Alt + drag** turns the section around the midpoint of its three atoms (dragging over the whole width = 180°); the map is cut from the 3D grid, so any plane works. While the key is held (or with *Atoms: Molecule* in the Plane card) the bonded molecule around the centre is drawn as a pale skeleton with atom names, also the parts outside the atom slab, so you can see which atoms you are looking at. **Cmd / Ctrl / Alt + click** picks atoms (the clicked symmetry images); the third pick defines a new plane and brings it into the picture plane. *Reset tilt* turns back; choosing atoms from the lists goes back to a plane through those atoms. The log shows the angle against the atom plane. Plain click / Shift+click still add / remove atoms of the model in the simulated refinement.
 
 ## Profile
 

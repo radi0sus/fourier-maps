@@ -18,6 +18,11 @@ button:hover:not(:disabled){filter:brightness(1.08)}button:active:not(:disabled)
 button:disabled{opacity:.45;cursor:default}
 canvas{width:100%;height:auto;border:1px solid var(--bd);border-radius:14px;background:var(--card);box-shadow:var(--sh)}
 .info{white-space:pre-line;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}
+/* the log under the map: limited height, scrolls */
+.stage>section.card{padding:.75rem 1.1rem}
+.stage>section.card h2{margin-bottom:.4rem}
+.stage .info{max-height:7.5rem;overflow-y:auto;overscroll-behavior:contain;padding-right:.4rem;scrollbar-width:thin}
+.optlab{font-size:.88rem;color:var(--mut);margin-right:-.9rem}
 /* tooltips (data-tip) */
 [data-tip]{position:relative}
 [data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;bottom:calc(100% + 6px);z-index:20;width:max-content;max-width:min(320px,90vw);
@@ -59,8 +64,8 @@ button.ghost:hover:not(:disabled){border-color:var(--acc);color:var(--acc);filte
 .side-tab{display:flex;flex-direction:column;gap:.75rem}
 .main-content{min-width:0;padding:1rem}
 .stage{display:flex;flex-direction:column;gap:1rem;min-width:0}
-.stage{--cw:100%;--ch:max(360px,calc(100vh - 15rem))} /* the map fills the width; its height leaves room for the log below ... */
-.stage.haspf{--ch:max(360px,calc(100vh - 15rem - 190px))} /* ... and for the profile strip. Same Å scale in u and v: the longer side shows more (fitCanvas, map.js) */
+.stage{--cw:100%;--ch:max(360px,calc(100vh - 13rem))} /* the map fills the width; its height leaves room for the log below ... */
+.stage.haspf{--ch:max(360px,calc(100vh - 13rem - 190px))} /* ... and for the profile strip. Same Å scale in u and v: the longer side shows more (fitCanvas, map.js) */
 .stage canvas{display:block;margin:0 auto;width:var(--cw);height:var(--ch)}
 #pfc,#pfcP{height:170px;border:1px solid var(--bd);border-radius:12px;background:var(--card);cursor:crosshair}
 .sidebar .grid2{grid-template-columns:1fr;gap:0}

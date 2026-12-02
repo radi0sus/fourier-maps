@@ -2,7 +2,7 @@
 // Turning the section. Cmd / Ctrl / Alt + drag rotates the section plane around the midpoint of the three plane atoms;
 // Cmd / Ctrl / Alt + click picks atoms (3 picks define a new plane and bring it into the picture plane).
 // The molecule (the bonded cluster around the plane) is drawn as a pale skeleton with atom names while the key is held,
-// or permanently with "Show molecule". The map itself is still cut out of the 3D grid, so any plane works.
+// or permanently with Atoms: Molecule. The map itself is still cut out of the 3D grid, so any plane works.
 (function(){
 const I3=()=>[[1,0,0],[0,1,0],[0,0,1]];
 const O={R:I3(),custom:null,picks:[],mod:false,hover:false,rot:false,base:null,mol:null,molKey:''};
@@ -47,7 +47,7 @@ function molecule(b){
 }
 
 // ---- drawing: called from draw() in app.js, below the atoms of the section ----
-const showMol=()=>$('orMol').checked||(O.mod&&O.hover)||O.rot;
+const showMol=()=>atomMode()==='mol'||(O.mod&&O.hover)||O.rot;
 window.orientDraw=(ux,vy,fg,bg,mut)=>{
   if(!model||!last||!last[5]||!O.base)return;
   const fr=last[5],sl=+$('slab').value||0.4,proj=c=>{const d=[c[0]-fr.o[0],c[1]-fr.o[1],c[2]-fr.o[2]];return{u:dot(d,fr.e1),v:dot(d,fr.e2),w:dot(d,fr.n)};};
@@ -80,7 +80,7 @@ function ui(){
   e.textContent=O.picks.length?`Picked ${O.picks.length}/3: ${O.picks.map(p=>p.lab).join(', ')}. Cmd/Ctrl/Alt + click the next atom.`:
     'Cmd / Ctrl / Alt + drag turns the section, + click picks three atoms for a new plane.';
 }
-window.orientReset=()=>{O.R=I3();O.custom=null;O.picks=[];O.msg='';O.mol=null;O.molKey='';O.base=null;if($('orMol'))ui();};
+window.orientReset=()=>{O.R=I3();O.custom=null;O.picks=[];O.msg='';O.mol=null;O.molKey='';O.base=null;if($('orInfo'))ui();};
 
 // ---- gestures ----
 const turn=(dx,dy,k)=>{ // dx, dy: pointer movement in px, k: radians per px. The molecule follows the pointer: the frame turns the other way
@@ -122,16 +122,15 @@ const endGesture=(e,click)=>{
 cv.addEventListener('pointerup',e=>endGesture(e,true));
 cv.addEventListener('pointercancel',e=>endGesture(e,false));
 cv.addEventListener('contextmenu',e=>{if(e.ctrlKey)e.preventDefault();}); // Ctrl+click is a right click on macOS
-cv.addEventListener('pointerenter',()=>{O.hover=true;if(O.mod&&model&&vol&&!$('orMol').checked)live();});
-cv.addEventListener('pointerleave',()=>{O.hover=false;if(O.mod&&model&&vol&&!$('orMol').checked)live();});
-const setMod=v=>{if(O.mod===v)return;O.mod=v;cv.classList.toggle('rotmode',v);if(O.hover&&model&&vol&&!$('orMol').checked)live();};
+cv.addEventListener('pointerenter',()=>{O.hover=true;if(O.mod&&model&&vol&&atomMode()!=='mol')live();});
+cv.addEventListener('pointerleave',()=>{O.hover=false;if(O.mod&&model&&vol&&atomMode()!=='mol')live();});
+const setMod=v=>{if(O.mod===v)return;O.mod=v;cv.classList.toggle('rotmode',v);if(O.hover&&model&&vol&&atomMode()!=='mol')live();};
 window.addEventListener('keydown',e=>{if(e.key==='Meta'||e.key==='Control'||e.key==='Alt'||e.key==='Shift')setMod(true);});
 window.addEventListener('keyup',e=>{if(e.key==='Meta'||e.key==='Control'||e.key==='Alt'||e.key==='Shift')setMod(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey);});
 window.addEventListener('blur',()=>setMod(false));
 
 // ---- panel ----
 ['a1','a2','a3'].forEach(id=>$(id).addEventListener('change',()=>{O.R=I3();O.custom=null;O.picks=[];O.msg='';ui();})); // atoms chosen from the lists: plane through those atoms again
-$('orMol').addEventListener('change',()=>{if(model&&vol)live();});
 $('orReset').addEventListener('click',()=>{O.R=I3();view.x=view.y=0;if(model&&vol)live();});
 ui();
 window.OrientCore={molecule:()=>molecule(O.base),state:O};
