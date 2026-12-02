@@ -18,8 +18,8 @@ function simCalc(){
     return Object.assign({},u,{Fc2:f2,Fc:Math.sqrt(f2),phi:Math.atan2(r[1],r[0])});});
   const wt=(u,G)=>{const P=(Math.max(u.I*G,0)+2*u.Fc2)/3,s=u.s*G;return 1/(s*s+(model.wa*P)**2+model.wb*P);};
   let G=prep.K*prep.K;
-  if(SIM.refit&&sel.length){let a=0,b=0;for(const u of U){a+=u.I*u.Fc2;b+=u.I*u.I;}G=a/b;
-    for(let it=0;it<6;it++){a=b=0;for(const u of U){const w=wt(u,G);a+=w*u.I*u.Fc2;b+=w*u.I*u.I;}if(b>0)G=a/b;}}
+  if(SIM.refit&&sel.length){let a=0,b=0;for(const u of U){a+=u.I*u.Fc2;b+=u.Fc2*u.Fc2;}G=b/a; // Fc² scaled onto Fo², as the OSF in SHELXL
+    for(let it=0;it<6;it++){a=b=0;for(const u of U){const w=wt(u,G);a+=w*u.I*u.Fc2;b+=w*u.Fc2*u.Fc2;}if(a>0)G=b/a;}}
   let nw=0,dw=0,rn=0,rd=0;
   for(const u of U){const f2=u.I*G;nw+=wt(u,G)*(f2-u.Fc2)**2;dw+=wt(u,G)*f2*f2;
     if(f2>2*u.s*G){const f=Math.sqrt(f2);rn+=Math.abs(f-u.Fc);rd+=f;}}

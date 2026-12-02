@@ -13,8 +13,8 @@ const rodrigues=(a,t)=>{const c=Math.cos(t),s=Math.sin(t),x=a[0],y=a[1],z=a[2],k
 
 // ---- the frame of the section: plane through three points (atoms of the list, or picked atoms), then turned by R ----
 function basePoints(m,labels){
-  if(O.custom)return O.custom.pts;
-  return labels.map(l=>{const a=findSite(m,l);if(!a)throw new Error('Atom not found: '+l);return mv(m.M,a.x);});
+  if(O.custom){O.notes=[];return O.custom.pts;}
+  const r=planePoints(m,labels);O.notes=r.notes;return r.P; // a label given twice: another symmetry image (map.js)
 }
 function baseFrame(P){
   const o=[0,1,2].map(i=>(P[0][i]+P[1][i]+P[2][i])/3),e1=unit(P[1].map((v,i)=>v-P[0][i]));
@@ -69,16 +69,18 @@ window.orientDraw=(ux,vy,fg,bg,mut)=>{
 };
 window.orientInfo=()=>{
   let s='';if(O.custom)s+=`\nSection plane through the picked atoms ${O.custom.labs.join(', ')}`;
+  for(const n of O.notes||[])s+='\n'+n;
   if(O.base&&last&&last[5]){const ang=Math.acos(Math.max(-1,Math.min(1,dot(last[5].n,O.base.n))))*180/Math.PI;
     if(ang>0.05)s+=`\nSection turned by ${ang.toFixed(1)}° against the plane through its three atoms (Reset tilt in the Plane card)`;}
   return s;
 };
 function ui(){
   const e=$('orInfo');
+  if(O.msg){e.textContent=O.msg;return;}
   e.textContent=O.picks.length?`Picked ${O.picks.length}/3: ${O.picks.map(p=>p.lab).join(', ')}. Cmd/Ctrl/Alt + click the next atom.`:
     'Cmd / Ctrl / Alt + drag turns the section, + click picks three atoms for a new plane.';
 }
-window.orientReset=()=>{O.R=I3();O.custom=null;O.picks=[];O.mol=null;O.molKey='';O.base=null;if($('orMol'))ui();};
+window.orientReset=()=>{O.R=I3();O.custom=null;O.picks=[];O.msg='';O.mol=null;O.molKey='';O.base=null;if($('orMol'))ui();};
 
 // ---- gestures ----
 const turn=(dx,dy,k)=>{ // dx, dy: pointer movement in px, k: radians per px. The molecule follows the pointer: the frame turns the other way
@@ -93,8 +95,10 @@ function pick(e){
   for(const a of molecule(O.base).atoms){const d=[0,1,2].map(i=>a.c[i]-fr.o[i]);cand.push({lab:a.lab,c:a.c,u:dot(d,fr.e1),v:dot(d,fr.e2),w:dot(d,fr.n)});}
   let best=null,bd=0.8;for(const a of cand){const s=Math.hypot(a.u-u,a.v-v)+0.15*Math.abs(a.w);if(s<bd){bd=s;best=a;}}
   if(!best)return;
-  if(O.picks.length>=3)O.picks=[];
-  if(O.picks.some(p=>Math.hypot(p.c[0]-best.c[0],p.c[1]-best.c[1],p.c[2]-best.c[2])<0.05))return;
+  if(O.picks.length>=3)O.picks=[];O.msg='';
+  if(O.picks.some(p=>Math.hypot(p.c[0]-best.c[0],p.c[1]-best.c[1],p.c[2]-best.c[2])<0.05)){O.msg=`${best.lab} is already picked. Cmd/Ctrl/Alt + click another atom.`;ui();return;}
+  if(O.picks.length===2){const P=[O.picks[0].c,O.picks[1].c,best.c],labs=[O.picks[0].lab,O.picks[1].lab,best.lab];
+    try{planeCheck(P,labs);}catch(err){O.msg=`${err.message}: no plane. Cmd/Ctrl/Alt + click another third atom.`;ui();live();return;}}
   O.picks.push({lab:best.lab,c:best.c.slice()});
   if(O.picks.length===3){ // new plane through the three picked atoms (the images that were clicked), lying in the picture plane
     O.custom={pts:O.picks.map(p=>p.c),labs:O.picks.map(p=>p.lab)};O.R=I3();view.x=view.y=0;
@@ -126,7 +130,7 @@ window.addEventListener('keyup',e=>{if(e.key==='Meta'||e.key==='Control'||e.key=
 window.addEventListener('blur',()=>setMod(false));
 
 // ---- panel ----
-['a1','a2','a3'].forEach(id=>$(id).addEventListener('change',()=>{O.R=I3();O.custom=null;O.picks=[];ui();})); // atoms chosen from the lists: plane through those atoms again
+['a1','a2','a3'].forEach(id=>$(id).addEventListener('change',()=>{O.R=I3();O.custom=null;O.picks=[];O.msg='';ui();})); // atoms chosen from the lists: plane through those atoms again
 $('orMol').addEventListener('change',()=>{if(model&&vol)live();});
 $('orReset').addEventListener('click',()=>{O.R=I3();view.x=view.y=0;if(model&&vol)live();});
 ui();

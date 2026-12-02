@@ -59,6 +59,12 @@ async function loadModel(label,first,build){
     await setupModel(false);
   }catch(err){$('info').textContent='Error: '+err.message;}
 }
+// first three non-H atoms that are not on one line (all atoms if there are fewer)
+function defaultPlane(){
+  const L=model.atoms.filter(a=>a.el!=='H').map(a=>a.lab),A=L.length>=3?L:model.atoms.map(a=>a.lab),n=Math.min(A.length,12);
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)for(let k=j+1;k<n;k++){try{planePoints(model,[A[i],A[j],A[k]]);return[A[i],A[j],A[k]];}catch(_){}}
+  return[0,1,2].map(i=>A[Math.min(i,A.length-1)]);
+}
 // merge, R values, plane lists, maps. Also after the Q peaks used as atoms have changed (keep = keep the plane and view).
 let modelLabel='';
 async function setupModel(keep){
@@ -80,7 +86,8 @@ async function setupModel(keep){
     setResLimit();if(window.patReady)patReady();document.querySelector('.tab[data-tab=patterson]').click();return;}
   const all=[...model.atoms.map(a=>a.lab),...qs.map(q=>q.lab)];
   if(keep&&old.every(l=>all.includes(l))&&new Set(old).size===3)old.forEach((l,i)=>{$('a'+(i+1)).value=l;});
-  else{if(window.orientReset)orientReset();model.atoms.filter(a=>a.el!=='H').slice(0,3).forEach((a,i)=>{$('a'+(i+1)).value=a.lab;});} // default plane: first three non-H atoms
+  else{if(window.orientReset)orientReset();defaultPlane().forEach((l,i)=>{$('a'+(i+1)).value=l;});} // default plane: the first three non-H atoms that span a plane
+  goodLabs=[];planeMsg='';
   $('info').textContent+='\nComputing 3D density ...';await new Promise(r=>setTimeout(r));
   if(window.simReady)simReady();setResLimit();computeVolume();render();if(window.patReady)patReady();
 }
@@ -105,20 +112,24 @@ function setResLimit(){
 document.querySelectorAll('input[type=range]').forEach(r=>r.addEventListener('input',syncOut));syncOut();
 $('type').addEventListener('change',()=>{$('cstep').value=$('type').value==='diff'?0.05:0.5;syncOut();});
 // ---- live view: 3D density once per file / resolution limit, sections are cut out instantly ----
-let offc=null,vol=null,pending=false,dTimer=null,drag=false,quick=false,qt=null;const view={x:0,y:0};
+let goodLabs=[],planeMsg='',offc=null,vol=null,pending=false,dTimer=null,drag=false,quick=false,qt=null;const view={x:0,y:0};
 function computeVolume(){vol=density3D(model,volTerms(model,window.simPrep?simPrep(prep):prep,+$('dmin').value||0));if(window.profileInvalidate)profileInvalidate();}
 function render(){
   if(!vol)return;
   try{
     fitCanvas(cv);
     const fast=drag||quick,ext=4/(+$('zoom').value||1),E=mapExt(cv,ext),step=Math.max(+$('gstep').value,2*(4/(+$('zoom').value||1))/((fast?121:241)-1)),cs=+$('cstep').value,type=$('type').value,F=f000(model);
-    const lab3=['a1','a2','a3'].map(i=>$(i).value),fr=window.orientFrame?orientFrame(model,lab3,+$('off').value||0):planeFrame(model,lab3,+$('off').value||0); // orientFrame: plane through the atoms, optionally turned (orient.js)
+    let lab3=['a1','a2','a3'].map(i=>$(i).value),fr;const mkFrame=l=>window.orientFrame?orientFrame(model,l,+$('off').value||0):planeFrame(model,l,+$('off').value||0); // orientFrame: plane through the atoms, optionally turned (orient.js)
+    try{fr=mkFrame(lab3);if(lab3.join()!==goodLabs.join())planeMsg='';goodLabs=lab3;}
+    catch(err){ // three atoms that give no plane: the lists go back to the last plane, which stays
+      if(!(err instanceof PlaneError)||!goodLabs.length||goodLabs.join()===lab3.join())throw err;
+      planeMsg=`Plane not changed: ${err.message}. Choose another atom.`;lab3=goodLabs;lab3.forEach((l,i)=>{$('a'+(i+1)).value=l;});fr=mkFrame(lab3);}
     fr.o=fr.o.map((v,i)=>v+view.x*fr.e1[i]+view.y*fr.e2[i]); // pan: shifts the centre of the section within its plane
     const mp=samplePlane(model,vol,fr,E,step,type,type.endsWith('_abs')?F.v/model.V:0,fast);
     qOver=model.qpeaks&&model.qpeaks.length&&$('showQ').checked?overlay({M:model.M,Mi:model.Mi,ops:model.ops,atoms:model.qpeaks.map(q=>Object.assign({q:true},q))},fr,Math.max(...E),+$('slab').value||0.4):null; // Q peaks of a .res
     last=[mp,cs,ext,overlay(model,fr,Math.max(...E),Math.max(+$('slab').value||0.4,window.simGhosts&&simGhosts()?1.2:0)),type,fr];$('png').disabled=false;$('cpng').disabled=false;
     if(window.profileUpdate)profileUpdate();
-    $('info').textContent=baseInfo+'\n'+draw(...last)+(type.endsWith('_abs')?`\nF000 = ${F.v.toFixed(1)} e (${F.src}) -> +${(F.v/model.V).toFixed(3)} e/Å³ added`:'')+(window.simInfo?simInfo():'')+(window.orientInfo?orientInfo():'')+(window.profileInfo?profileInfo():'');
+    $('info').textContent=baseInfo+'\n'+draw(...last)+(type.endsWith('_abs')?`\nF000 = ${F.v.toFixed(1)} e (${F.src}) -> +${(F.v/model.V).toFixed(3)} e/Å³ added`:'')+(window.simInfo?simInfo():'')+(window.orientInfo?orientInfo():'')+(planeMsg?'\n'+planeMsg:'')+(window.profileInfo?profileInfo():'');
   }catch(err){$('info').textContent='Error: '+err.message;}
 }
 const live=()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;render();});}};

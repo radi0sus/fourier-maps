@@ -16,6 +16,16 @@ Reads `_shelx_hkl_file`, `_refln` and `_diffrn_refln` data. Fc is computed from 
 
 OMIT h k l lines (in a .res / .ins, or in the `_shelx_res_file` of a CIF) leave those reflections out, as in SHELXL.
 
+## Section plane
+
+The plane goes through three sites; they must be at different places and not on one line (largest angle of the triangle below 178°). Otherwise the plane is not changed: the lists go back to the last plane and the log says why. The same holds for Cmd/Ctrl/Alt + click picks.
+
+An atom chosen twice (or three times) in the lists stands for another symmetry image of it: the one closest to the other plane atoms, i.e. from the same molecule, that is not at the same place and not on a line with them. The log names it with its symmetry operator, e.g. `Atom 3: N1′ = symmetry image (y-1/4, x+1/4, -z+1/4), 2.00 Å from Cu1` (Cu1, N1, N1 gives the CuN₄ plane). For a particular image, pick it in the map with Cmd/Ctrl/Alt + click (with *Show molecule* all images around are visible).
+
+## Scale factor
+
+The scale between Fo² and Fc² is fitted as SHELXL does it (overall scale factor, OSF): Fc² is scaled onto Fo² by minimising Σw(Fo² − k·Fc²)² with the weights of the file. Fitting the other way round (Fo² onto Fc²) agrees for a good model, but for an incomplete one it puts Fo too low, and the difference map then shows negative density on all atoms.
+
 ## Separate reflection file
 
 A CIF without reflections (e.g. from the COD) can be combined with a reflection file: a SHELX .hkl (HKLF 4) or a CIF-format list with a `_refln` loop (.fcf, the .hkl of the COD, also as .txt). Drop or select both; one after the other works too. The kind of file is recognised by its content. A separate reflection file also replaces the reflections stored in a CIF, and it can go with a .res / .ins as well (an .fcf is taken as it is, without the HKLF matrix).

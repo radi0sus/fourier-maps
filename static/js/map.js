@@ -132,10 +132,10 @@ function prepare(m){
   for(const u of U){const r=calcF(m,u.h);u.Fc2=r[0]*r[0]+r[1]*r[1];u.Fc=Math.sqrt(u.Fc2);u.phi=Math.atan2(r[1],r[0]);
     u.d=1/Math.sqrt(dsq(m,u.h));u.Fo=Math.sqrt(Math.max(u.I,0));nm+=u.v.length;
     if(u.v.length>1){const mean=u.v.reduce((x,y)=>x+y,0)/u.v.length;for(const x of u.v){sa+=Math.abs(x-mean);sb+=Math.abs(x);}}}
-  let G=0;{let a=0,b=0;for(const u of U){a+=u.I*u.Fc2;b+=u.I*u.I;}G=a/b;}
+  let G=0;{let a=0,b=0;for(const u of U){a+=u.I*u.Fc2;b+=u.Fc2*u.Fc2;}G=b/a;} // start value (unweighted), Fc² scaled onto Fo²
   const wt=u=>{const P=(Math.max(u.I*G,0)+2*u.Fc2)/3,s=u.s*G;return 1/(s*s+(m.wa*P)**2+m.wb*P);};
   if(m.qUsed){let a=0,b=0;for(const u of U){a+=u.Fo*u.Fc;b+=u.Fo*u.Fo;}G=(a/b)**2;} // crude model from Q peaks: plain |F| scale (the weighted F² fit is unstable there)
-  else for(let it=0;it<6;it++){let a=0,b=0;for(const u of U){const w=wt(u);a+=w*u.I*u.Fc2;b+=w*u.I*u.I;}G=a/b;} // SHELXL-like OSF on F^2
+  else for(let it=0;it<6;it++){let a=0,b=0;for(const u of U){const w=wt(u);a+=w*u.I*u.Fc2;b+=w*u.Fc2*u.Fc2;}G=b/a;} // OSF as in SHELXL: Fc² is scaled onto Fo² (minimise Σw(Fo² − k·Fc²)²), not Fo² onto Fc²
   let nw=0,dw=0,rn=0,rd=0,ng=0;
   for(const u of U){const w=wt(u),f2=u.I*G;nw+=w*(f2-u.Fc2)**2;dw+=w*f2*f2;
     if(f2>2*u.s*G){const f=Math.sqrt(f2);rn+=Math.abs(f-u.Fc);rd+=f;ng++;}}
@@ -143,8 +143,41 @@ function prepare(m){
 }
 // an atom, or a Q peak of a .res (Q peaks can define the plane and end a profile line)
 function findSite(m,l){return m.atoms.find(x=>x.lab===l)||(m.qpeaks||[]).find(x=>x.lab===l);}
+// ---- plane through three sites ----
+// A plane needs three different places that are not on one line; otherwise the normal is undefined (NaN map).
+class PlaneError extends Error{}
+const dist3=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
+function maxAngle(P){let mx=0;for(let i=0;i<3;i++){const a=P[(i+1)%3].map((v,k)=>v-P[i][k]),b=P[(i+2)%3].map((v,k)=>v-P[i][k]),c=dot(a,b)/(Math.hypot(...a)*Math.hypot(...b));mx=Math.max(mx,Math.acos(Math.max(-1,Math.min(1,c)))*180/Math.PI);}return mx;}
+function planeCheck(P,labs){
+  for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)if(dist3(P[i],P[j])<0.1)throw new PlaneError(`${labs[i]} and ${labs[j]} are at the same place`);
+  const a=maxAngle(P);if(a>178)throw new PlaneError(`${labs.join(', ')} lie on a line (${a.toFixed(1)}°)`);
+}
+// symmetry operator as text, e.g. -x, -y+1/2, z
+function fmtOp(R,t){
+  const fr=x=>{const n=Math.round(Math.abs(x)*12);if(!n)return'';const g=(a,b)=>b?g(b,a%b):a,k=g(n,12);return 12/k===1?String(n/12):`${n/k}/${12/k}`;};
+  return R.map((r,i)=>{let s='';r.forEach((c,j)=>{if(!c)return;s+=(c<0?'-':s?'+':'')+(Math.abs(c)!==1?Math.abs(c):'')+'xyz'[j];});const f=fr(t[i]);if(f)s+=(t[i]<0?'-':'+')+f;return s||'0';}).join(', ');
+}
+// Cartesian points of the three plane sites. A label that occurs a second time stands for another symmetry image of that atom:
+// the one closest to the other sites (so from the same molecule), not at the same place and not on a line with them.
+function planePoints(m,labels){
+  const sites=labels.map(l=>{const a=findSite(m,l);if(!a)throw new Error('Atom not found: '+l);return a;});
+  const P=labels.map((l,i)=>labels.indexOf(l)===i?mv(m.M,sites[i].x):null),notes=[];
+  for(let i=0;i<3;i++){if(P[i])continue;
+    const fixed=P.map((p,k)=>p?k:-1).filter(k=>k>=0),ref=mv(m.Mi,[0,1,2].map(k=>fixed.reduce((s,f)=>s+P[f][k],0)/fixed.length));let best=null;
+    for(const o of m.ops){const x0=[0,1,2].map(k=>dot(o.R[k],sites[i].x)+o.t[k]),b=x0.map((v,k)=>v+Math.round(ref[k]-v));
+      for(let tx=-1;tx<=1;tx++)for(let ty=-1;ty<=1;ty++)for(let tz=-1;tz<=1;tz++){const x=[b[0]+tx,b[1]+ty,b[2]+tz],c=mv(m.M,x);
+        if(fixed.some(f=>dist3(P[f],c)<0.1))continue;
+        if(fixed.length===2&&maxAngle([P[fixed[0]],P[fixed[1]],c])>178)continue;
+        const sc=fixed.reduce((s,f)=>s+dist3(P[f],c),0);if(!best||sc<best.sc-1e-6)best={sc,c,R:o.R,t:x.map((v,k)=>v-x0[k]+o.t[k])};}}
+    if(!best)throw new PlaneError(`${labels[i]} has no other symmetry image that gives a plane with ${fixed.map(f=>labels[f]).join(', ')}`);
+    P[i]=best.c;const nf=fixed.reduce((a,f)=>dist3(P[f],best.c)<dist3(P[a],best.c)?f:a,fixed[0]);
+    notes.push(`Atom ${i+1}: ${labels[i]}′ = symmetry image (${fmtOp(best.R,best.t)}), ${dist3(P[nf],best.c).toFixed(2)} Å from ${labels[nf]}`);
+  }
+  planeCheck(P,labels);
+  return{P,notes};
+}
 function planeFrame(m,labels,off=0){
-  const P=labels.map(l=>{const a=findSite(m,l);if(!a)throw new Error('Atom not found: '+l);return mv(m.M,a.x);});
+  const P=planePoints(m,labels).P;
   const o=[0,1,2].map(i=>(P[0][i]+P[1][i]+P[2][i])/3),e1=unit(P[1].map((v,i)=>v-P[0][i]));
   const n=unit(cross(e1,P[2].map((v,i)=>v-P[0][i]))),e2=cross(n,e1);return{o:o.map((v,i)=>v+off*n[i]),e1,e2,n}; // off = parallel shift of the section along its normal (A)
 }
