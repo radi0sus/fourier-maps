@@ -7,7 +7,7 @@ const $=id=>document.getElementById(id),cv=$('cv'),ctx=cv.getContext('2d');
 // Model file: a CIF or a SHELX .res / .ins. Reflection file: a SHELX .hkl (HKLF 4) or a CIF-format list (.fcf, COD .hkl:
 // a _refln loop). Both may be dropped together or one after the other (the first one waits for its partner). The kind is
 // decided by the content, not only by the extension. A CIF with its own reflections needs no partner.
-const PAIR={model:null,refl:null},extOf=n=>((/\.([^.]+)$/.exec(n)||[])[1]||'').toLowerCase();
+const PAIR={model:null,refl:null},extOf=n=>((/\.([^.]+)$/.exec(n.replace(/(\.[^.]+)\.txt$/i,'$1'))||[])[1]||'').toLowerCase(); // 'x.res.txt' (renamed by a phone) counts as .res
 const baseOf=n=>{let b=n.toLowerCase();while(/\.(txt|hkl|fcf|cif|res|ins)$/.test(b))b=b.replace(/\.[^.]+$/,'');return b;};
 const REFL_TAGS=/^\s*(_refln_index_h|_diffrn_refln_index_h|_shelx_hkl_file)\b/im;
 function kindOf(name,text){
@@ -91,6 +91,9 @@ async function setupModel(keep){
   $('info').textContent+='\nComputing 3D density ...';await new Promise(r=>setTimeout(r));
   if(window.simReady)simReady();setResLimit();computeVolume();render();if(window.patReady)patReady();
 }
+// phones and tablets: iOS and Android know no file types for .cif/.res/.ins/.hkl/.fcf and grey such files out in the picker
+// when 'accept' lists them, so there the filter is dropped (the kind is recognised from name and content anyway)
+if(matchMedia('(pointer:coarse)').matches||/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))$('file').removeAttribute('accept');
 $('file').addEventListener('change',e=>{loadFile(e.target.files);e.target.value='';});
 // the whole window is the drop target (a counter, because dragenter/dragleave also fire for child elements)
 const veil=$('dropveil'),hasFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');let dragN=0;

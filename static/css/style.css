@@ -114,7 +114,8 @@ details.card[open]>summary::after{transform:rotate(90deg)}
 
 
 /* file row (the whole window is the drop target) */
-.filebar{display:flex;align-items:center;gap:.6rem;padding:.45rem .55rem;min-width:0;border:1px solid var(--bd);border-radius:12px;background:var(--card);cursor:pointer;box-shadow:var(--sh)}
+.vh{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;opacity:0} /* hidden file input: still opens the picker on older iOS Safari, unlike display:none */
+.filebar{position:relative;display:flex;align-items:center;gap:.6rem;padding:.45rem .55rem;min-width:0;border:1px solid var(--bd);border-radius:12px;background:var(--card);cursor:pointer;box-shadow:var(--sh)}
 .filebar:hover{border-color:var(--acc)}
 .fb-btn{flex:none;padding:.3rem .85rem;border-radius:9px;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;font-weight:650;font-size:.88rem}
 .dz-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--acc);font-weight:600;font-size:.88rem}
