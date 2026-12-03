@@ -138,7 +138,13 @@ details.card[open]>summary::after{transform:rotate(90deg)}
 /* ---- touch / tablet (touch.js); mouse use is unchanged ---- */
 #cv,#cvp,#pfc,#pfcP{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #touchbar{display:none;position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;max-width:calc(100vw - 16px);padding:.4rem;border-radius:16px;background:var(--card);border:1px solid var(--bd);box-shadow:var(--sh);text-align:center}
-body.touch #touchbar{display:block}body.touch{padding-bottom:110px}
+body.touch #touchbar{display:flex;align-items:stretch;gap:.25rem}
+#touchbar.moved{bottom:auto;transform:none}
+#touchbar.dragging{opacity:.85;box-shadow:0 8px 28px rgba(0,0,0,.28)}
+#touchbar .tb-body{min-width:0}
+#touchbar .tb-grip{flex:none;width:26px;margin:-.4rem 0 -.4rem -.4rem;border-radius:16px 0 0 16px;display:flex;align-items:center;justify-content:center;gap:4px;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;border-right:1px solid var(--bd)}
+#touchbar.dragging .tb-grip{cursor:grabbing}
+#touchbar .tb-grip i{display:block;width:3px;height:22px;border-radius:2px;background:var(--mut);opacity:.7}body.touch{padding-bottom:110px}
 #touchbar button{min-width:76px;min-height:44px;margin:0 2px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);box-shadow:none;padding:.5rem .8rem;font-weight:600;-webkit-appearance:none;appearance:none}
 #touchbar button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 #touchbar .tb-hint{font:12px/1.35 system-ui,sans-serif;color:var(--mut);margin:.3rem .3rem 0}

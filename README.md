@@ -109,7 +109,7 @@ The resolution sliders (Map card of both tabs) start at the d<sub>min</sub> of t
 
 ## Touch / tablet
 
-On touch and pen input a small bar appears at the bottom (also with `?touch=1`; `?touch=0` hides it). It replaces the modifier keys: *Pan* (drag pans, tap adds a model atom), *Turn* (drag turns the section, tap picks atoms; Fourier tab only), *Profile* (drag from atom to atom draws the line, tap removes a model atom). Two fingers always pinch-zoom and pan. A tap shows the read-out at that point and stays until the next tap; tapping a control with a hint shows the hint. *Reset view* is the double-click. Mouse and keyboard work exactly as before.
+On touch and pen input a small bar appears at the bottom (also with `?touch=1`; `?touch=0` hides it). It replaces the modifier keys: *Pan* (drag pans, tap adds a model atom), *Turn* (drag turns the section, tap picks atoms; Fourier tab only), *Profile* (drag from atom to atom draws the line, tap removes a model atom). Two fingers always pinch-zoom and pan. A tap shows the read-out at that point and stays until the next tap; tapping a control with a hint shows the hint. *Reset view* is the double-click. The bar can be moved with the grip on its left edge (the position is remembered in this browser); a double-tap on the grip puts it back at the bottom. Mouse and keyboard work exactly as before.
 
 ## Full screen
 

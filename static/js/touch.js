@@ -12,8 +12,32 @@ const eff=()=>isPat()&&mode==='turn'?'pan':mode;
 
 // ---- mode bar ----
 const bar=document.createElement('div');bar.id='touchbar';
-bar.innerHTML='<div><button data-m="pan">Pan</button><button data-m="turn">Turn</button><button data-m="line">Profile</button><button data-r="1">Reset view</button></div><div class="tb-hint"></div>';
+bar.innerHTML='<div class="tb-grip" title="Drag to move the bar · double-tap: back to the bottom"><i></i><i></i></div><div class="tb-body"><div><button data-m="pan">Pan</button><button data-m="turn">Turn</button><button data-m="line">Profile</button><button data-r="1">Reset view</button></div><div class="tb-hint"></div></div>';
 document.body.appendChild(bar);
+// the bar can be moved with its grip (left edge); the position is kept per browser, double-tap on the grip puts it back
+const grip=bar.querySelector('.tb-grip'),KEY='fm-touchbar-pos';let drag=null,lastTap=0;
+function place(x,y,save){ // x,y: top-left corner in px, kept inside the window
+  const w=bar.offsetWidth,h=bar.offsetHeight,W=innerWidth,H=innerHeight;
+  x=Math.min(Math.max(4,x),Math.max(4,W-w-4));y=Math.min(Math.max(4,y),Math.max(4,H-h-4));
+  bar.classList.add('moved');bar.style.left=x+'px';bar.style.top=y+'px';
+  if(save){dispatchEvent(new Event('fm-touchbar'));}
+  if(save)try{localStorage.setItem(KEY,JSON.stringify({fx:x/Math.max(1,W-w),fy:y/Math.max(1,H-h)}));}catch(_){}
+}
+function unplace(){bar.classList.remove('moved');bar.style.left=bar.style.top='';dispatchEvent(new Event('fm-touchbar'));try{localStorage.removeItem(KEY);}catch(_){}}
+function restore(){let p=null;try{p=JSON.parse(localStorage.getItem(KEY)||'null');}catch(_){}
+  if(p&&isFinite(p.fx)&&isFinite(p.fy)&&bar.offsetWidth){place(p.fx*(innerWidth-bar.offsetWidth),p.fy*(innerHeight-bar.offsetHeight),false);dispatchEvent(new Event('fm-touchbar'));}}
+grip.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();const r=bar.getBoundingClientRect();
+  drag={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top,x0:e.clientX,y0:e.clientY,moved:false};grip.setPointerCapture(e.pointerId);bar.classList.add('dragging');});
+grip.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;e.preventDefault();
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<4)return;drag.moved=true;place(e.clientX-drag.dx,e.clientY-drag.dy,false);});
+const endDrag=e=>{if(!drag||e.pointerId!==drag.id)return;bar.classList.remove('dragging');
+  if(drag.moved)place(parseFloat(bar.style.left),parseFloat(bar.style.top),true);
+  else{const t=performance.now();if(t-lastTap<350){unplace();lastTap=0;}else lastTap=t;} // double-tap: back to the bottom centre
+  drag=null;};
+grip.addEventListener('pointerup',endDrag);grip.addEventListener('pointercancel',endDrag);
+grip.addEventListener('dblclick',unplace);
+addEventListener('resize',()=>{if(bar.classList.contains('moved'))place(parseFloat(bar.style.left),parseFloat(bar.style.top),true);});
+new ResizeObserver(()=>{if(!bar.classList.contains('moved'))restore();}).observe(bar); // the bar has a size only once it is shown
 const HINT={pan:['Drag pans · pinch zooms · tap adds a model atom (Model card)','Drag pans · pinch zooms · tap reads out a point'],
   turn:['Drag turns the section · tap picks atoms for a new plane',''],
   line:['Drag from atom to atom draws a profile line · tap removes a model atom','Drag draws a profile line']};

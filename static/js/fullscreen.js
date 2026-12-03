@@ -27,15 +27,16 @@ let tb=null;
 const bar=$('touchbar');
 if(bar){
   tb=document.createElement('button');tb.type='button';tb.dataset.fs='1';tb.textContent='Full screen';
-  const row=bar.querySelector('div');if(row)row.appendChild(tb);
+  const row=bar.querySelector('.tb-body>div')||bar.querySelector('div');if(row)row.appendChild(tb);
   tb.addEventListener('click',()=>cur?leave():enter(active()));
 }
 
 // the touch bar covers the lower edge of the window; measure it so that the CSS can leave room (--tbh)
 // --tbh = distance from the top edge of the bar to the bottom of the window. That includes the gap below the bar (10 px plus the
 // safe area of the iPad), which a plain height would miss.
-function measure(){if(!bar)return;const r=bar.getBoundingClientRect();if(!(r.height>0))return;const base=cur?cur.getBoundingClientRect().bottom:window.innerHeight,h=Math.round(base-r.top);if(h>0)document.documentElement.style.setProperty('--tbh',h+'px');}
-if(bar){if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(bar);window.addEventListener('resize',measure);measure();}
+function measure(){if(!bar)return;if(bar.classList.contains('moved')){document.documentElement.style.setProperty('--tbh','0px');return;} // moved away from the bottom edge: no room needed
+  const r=bar.getBoundingClientRect();if(!(r.height>0))return;const base=cur?cur.getBoundingClientRect().bottom:window.innerHeight,h=Math.round(base-r.top);if(h>0)document.documentElement.style.setProperty('--tbh',h+'px');}
+if(bar){if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(bar);window.addEventListener('resize',measure);window.addEventListener('fm-touchbar',measure);measure();}
 
 function sync(){
   const on=!!cur;
