@@ -66,7 +66,7 @@ function ui(){
 }
 // contour step that follows the model: about 12 lines up to the strongest missing peak, snapped to a round value
 function autoStep(){
-  if(!SIM.auto||$('type').value!=='diff'||!vol)return;
+  if(!SIM.auto||!$('showDiff').checked||!vol)return;
   let ref=missingPeaks()[0];ref=ref?ref.h:0;
   if(!(ref>0.02)){const A=vol.fo,B=vol.fc;ref=0;for(let i=0;i<A.length;i++){const d=Math.abs(A[i]-B[i]);if(d>ref)ref=d;}}
   const want=Math.max(ref,0.1)/12,nice=[0.01,0.02,0.03,0.05,0.1,0.2,0.3,0.5,1];
@@ -101,7 +101,7 @@ $('simOn').addEventListener('change',()=>{
   if(!model)return;
   SIM.on=$('simOn').checked;$('simBody').hidden=!SIM.on;
   if(SIM.on){
-    if($('type').value!=='diff'){$('type').value='diff';$('cstep').value=0.05;syncOut();}
+    if(!$('showDiff').checked){$('showDiff').checked=true;$('cstep').value=0.05;syncOut();} // the teaching mode lives on the difference map
     if(!SIM.hist.length){const h=heaviest();setSel(h.labs,'start: '+h.el,true);}else refresh();
   }else refresh();
 });

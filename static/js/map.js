@@ -256,6 +256,34 @@ function samplePlane(m,vol,fr,ext,step,type,c0=0,fast=false){
     g[j*nu+i]=val+c0;}
   return{g,n:nu,nu,nv,gs,eu,ev};
 }
+// Fo and Fc of one section in a single pass (shared interpolation weights); every map type is then simple arithmetic
+// on the two grids (mapFromPair), so a second map or a changed map type needs no new interpolation.
+function samplePair(m,vol,fr,ext,step,fast=false){
+  const[Eu,Ev]=typeof ext==='number'?[ext,ext]:ext,es=Math.min(Eu,Ev),ns=Math.round(2*es/step)+1,gs=2*es/(ns-1);
+  const nu=Math.ceil(2*Eu/gs-1e-9)+1,nv=Math.ceil(2*Ev/gs-1e-9)+1,eu=(nu-1)*gs/2,ev=(nv-1)*gs/2;
+  const[N1,N2,N3]=vol.N,go=new Float32Array(nu*nv),gc=new Float32Array(nu*nv),[w0,w1,w2]=wb,FO=vol.fo,FC=vol.fc,NN=N1*N2;
+  const o=mv(m.Mi,fr.o),e1=mv(m.Mi,fr.e1),e2=mv(m.Mi,fr.e2),ix=new Int32Array(4),iy=new Int32Array(4),iz=new Int32Array(4);
+  const md=(a,b)=>{a%=b;return a<0?a+b:a;};
+  for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){
+    const u=-eu+i*gs,v=-ev+j*gs,p0=(o[0]+u*e1[0]+v*e2[0])*N1,p1=(o[1]+u*e1[1]+v*e2[1])*N2,p2=(o[2]+u*e1[2]+v*e2[2])*N3;
+    const b0=Math.floor(p0),b1=Math.floor(p1),b2=Math.floor(p2),q=j*nu+i;
+    if(fast){const x0=md(b0,N1),x1=md(b0+1,N1),y0=md(b1,N2)*N1,y1=md(b1+1,N2)*N1,z0=md(b2,N3)*NN,z1=md(b2+1,N3)*NN,fx=p0-b0,fy=p1-b1,fz=p2-b2;
+      go[q]=tri(FO,x0,x1,y0,y1,z0,z1,fx,fy,fz);gc[q]=tri(FC,x0,x1,y0,y1,z0,z1,fx,fy,fz);continue;}
+    cubInto(p0-b0,w0);cubInto(p1-b1,w1);cubInto(p2-b2,w2);
+    for(let a=0;a<4;a++){ix[a]=md(b0+a-1,N1);iy[a]=md(b1+a-1,N2)*N1;iz[a]=md(b2+a-1,N3)*NN;}
+    const a0=ix[0],a1=ix[1],a2=ix[2],a3=ix[3],u0=w0[0],u1=w0[1],u2=w0[2],u3=w0[3];let so=0,sc=0; // Fo and Fc with the same weights
+    for(let c=0;c<4;c++)for(let d=0;d<4;d++){const r=iz[c]+iy[d],wy=w2[c]*w1[d];
+      so+=wy*(u0*FO[r+a0]+u1*FO[r+a1]+u2*FO[r+a2]+u3*FO[r+a3]);sc+=wy*(u0*FC[r+a0]+u1*FC[r+a1]+u2*FC[r+a2]+u3*FC[r+a3]);}
+    go[q]=so;gc[q]=sc;}
+  return{fo:go,fc:gc,nu,nv,gs,eu,ev};
+}
+function mapFromPair(P,type,c0=0){ // same result as samplePlane(…,type,c0) on the same grid
+  const n=P.fo.length,g=new Float32Array(n),F=P.fo,C=P.fc;
+  if(type==='diff')for(let i=0;i<n;i++)g[i]=F[i]-C[i];
+  else if(type==='2fofc')for(let i=0;i<n;i++)g[i]=2*F[i]-C[i]+c0;
+  else{const A=type.startsWith('fo')?F:C;for(let i=0;i<n;i++)g[i]=A[i]+c0;}
+  return{g,n:P.nu,nu:P.nu,nv:P.nv,gs:P.gs,eu:P.eu,ev:P.ev};
+}
 // all contour levels k0..k1 (step cs) in one pass; segments are collected in 3 flat buffers (positive, negative, zero)
 // so that only three canvas strokes are needed: returns [{a:Float32Array,n}, ...]; n = row length, nv = number of rows
 function contourAll(g,n,cs,k0,k1,nv=n){

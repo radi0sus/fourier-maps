@@ -205,6 +205,9 @@ function peaks(mp,ext,sec){
       if(out.some(o=>o.f.every((x,k)=>{const d=Math.abs(x-f[k]);return Math.min(d,1-d)<0.02;})))continue;out.push({f,v,o:dist<0.3});}}
   return out.sort((a,b)=>b.v-a.v).slice(0,8);
 }
+const pMode=()=>$('pcm0').checked?'bw':$('pcm2').checked?'shade':'lines';
+const psatEnable=()=>{const on=pMode()==='shade';$('psat').disabled=!on;$('psatBox').style.opacity=on?'':'.5';};
+['pcm0','pcm1','pcm2'].forEach(id=>$(id).addEventListener('change',psatEnable));psatEnable();
 function pdraw(mp,cs,ext,sec){
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg'),bg=css.getPropertyValue('--bg'),mut=css.getPropertyValue('--mut');
   const W=cvp.width,H0=cvp.height,S=Math.min(W,H0)/(2*ext),n=mp.nu,nv=mp.nv,sx=i=>W/2+(-mp.eu+i*mp.gs)*S,sy=j=>H0/2-(-mp.ev+j*mp.gs)*S,fr=sec.fr,unitS=({shelx:'',sigma:' σ',pct:' % of max'})[modeKey()];
@@ -212,20 +215,22 @@ function pdraw(mp,cs,ext,sec){
   const F=(p,q)=>{const f=[0,0,0];f[sec.a]=sec.s;f[sec.pi]=p;f[sec.qi]=q;return px(f);};
   cx.setLineDash([]);cx.globalAlpha=1;cx.fillStyle=bg;cx.fillRect(0,0,W,H0);
   let mn=1e9,mx=-1e9;for(const x of mp.g){if(x<mn)mn=x;if(x>mx)mx=x;}
-  const col=$('pcm1').checked,vm=+$('psat').value||1;
-  if(col){const b=hexRGB(bg);if(!poff||poff.width!==n||poff.height!==nv){poff=document.createElement('canvas');poff.width=n;poff.height=nv;}
+  // colours as in the Fourier tab: P(Fo²), P(Fc²) in the density-map colour (positive levels), difference Patterson in the Fo − Fc colours
+  const pm=pMode(),col=pm==='shade',bwm=pm==='bw',vm=+$('psat').value||1,dif=$('pmap').value==='diff';
+  const cP=css.getPropertyValue('--map-pos').trim()||'#14953a',cN=css.getPropertyValue('--map-neg').trim()||'#d92d2d',cB=css.getPropertyValue('--map-fo').trim()||'#2563eb',cPos=dif?cP:cB;
+  if(col){const b=hexRGB(bg),cp=hexRGB(cPos),cn=hexRGB(cN);if(!poff||poff.width!==n||poff.height!==nv){poff=document.createElement('canvas');poff.width=n;poff.height=nv;}
     const o=poff.getContext('2d'),im=o.createImageData(n,nv);
-    for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=Math.max(-1,Math.min(1,mp.g[j*n+i]/vm)),c=t>=0?[47,109,246]:[224,59,59],a=Math.abs(t)**0.7,p=((nv-1-j)*n+i)*4;
+    for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=Math.max(-1,Math.min(1,mp.g[j*n+i]/vm)),c=t>=0?cp:cn,a=(t<0&&!dif)?0:Math.abs(t)**0.7,p=((nv-1-j)*n+i)*4;
       for(let k=0;k<3;k++)im.data[p+k]=b[k]+(c[k]-b[k])*a;im.data[p+3]=255;}
     o.putImageData(im,0,0);cx.imageSmoothingEnabled=true;const q=mp.gs/2;cx.drawImage(poff,0,0,n,nv,W/2+(-mp.eu-q)*S,H0/2-(mp.ev+q)*S,n*mp.gs*S,nv*mp.gs*S);}
-  const k0=Math.max(Math.ceil(mn/cs),-80),k1=Math.min(Math.floor(mx/cs),80);
-  cx.strokeStyle=fg;cx.lineWidth=1.3;cx.globalAlpha=col?0.6:1;
-  const segs=contourAll(mp.g,mp.nu,cs,k0,k1,mp.nv);
-  [[0,[]],[1,[6,4]],[2,[1.5,3.5]]].forEach(([t,dash])=>{const S=segs[t];if(!S.n)return;cx.setLineDash(dash);cx.beginPath();
-    for(let q=0;q<S.n;q+=4){cx.moveTo(sx(S.a[q]),sy(S.a[q+1]));cx.lineTo(sx(S.a[q+2]),sy(S.a[q+3]));}cx.stroke();});
+  const k0=dif?Math.max(Math.ceil(mn/cs),-80):1,k1=Math.min(Math.floor(mx/cs),80); // only the difference Patterson gets negative levels; no zero line
+  if(k1>=k0){const segs=contourAll(mp.g,mp.nu,cs,k0,k1,mp.nv);
+    cx.globalAlpha=col?0.6:1; // over the shading the lines are drawn dark
+    for(const[t,c,dash]of[[0,bwm||col?fg:cPos,[]],[1,bwm||col?fg:cN,[6,4]]]){const Sg=segs[t];if(!Sg.n)continue;cx.strokeStyle=c;cx.lineWidth=1.3;cx.setLineDash(dash);cx.beginPath();
+      for(let q=0;q<Sg.n;q+=4){cx.moveTo(sx(Sg.a[q]),sy(Sg.a[q+1]));cx.lineTo(sx(Sg.a[q+2]),sy(Sg.a[q+3]));}cx.stroke();}}
   cx.globalAlpha=1;cx.setLineDash([]);
   // Harker overlay
-  const H=$('pshowH').checked?hInSec(sec):null,ORG='#e8890c',GRN='#12a150';
+  const H=$('pshowH').checked?hInSec(sec):null,ORG='#e8890c',GRN='#a16207'; // Harker lines dark gold: green is the positive difference density
   if(H){
     cx.lineWidth=2;
     for(const L of H.lines){const pl=L.el.kind==='plane',nn=L.np*L.np+L.nq*L.nq,dn=Math.sqrt(nn);cx.strokeStyle=pl?ORG:GRN;cx.setLineDash(pl?[9,5]:[]);
@@ -260,12 +265,13 @@ function pdraw(mp,cs,ext,sec){
   if($('pshowLegend').checked){
     const bw=300,bh=(col?64:44)+(H?18:0)+(VV?18:0),bx=W-bw-16,by=H0-bh-16;cx.globalAlpha=.9;cx.fillStyle=bg;cx.fillRect(bx,by,bw,bh);cx.globalAlpha=1;
     cx.strokeStyle=mut;cx.lineWidth=1;cx.strokeRect(bx,by,bw,bh);cx.font='12px system-ui';cx.textAlign='left';cx.fillStyle=fg;cx.lineWidth=1.3;
-    let x=bx+10;for(const[d,t,w]of[[[],'positive',85],[[6,4],'negative',90],[[1.5,3.5],'zero',0]]){cx.strokeStyle=fg;cx.setLineDash(d);cx.beginPath();cx.moveTo(x,by+16);cx.lineTo(x+22,by+16);cx.stroke();cx.setLineDash([]);cx.fillText(t,x+27,by+20);x+=w;}
+    const nm=({fo:'P(Fo²)',fc:'P(Fc²)',diff:'ΔP'})[$('pmap').value],li=dif?[[bwm||col?fg:cP,[],nm+' +'],[bwm||col?fg:cN,[6,4],nm+' −']]:[[bwm||col?fg:cB,[],nm]];
+    let x=bx+10;for(const[c,d,t]of li){cx.strokeStyle=c;cx.lineWidth=1.7;cx.setLineDash(d);cx.beginPath();cx.moveTo(x,by+16);cx.lineTo(x+22,by+16);cx.stroke();cx.setLineDash([]);cx.fillStyle=fg;cx.fillText(t,x+27,by+20);x+=36+cx.measureText(t).width;}cx.lineWidth=1.3;
     let y=by+36;
     if(col){const g=cx.createLinearGradient(bx+10,0,bx+150,0),b=hexRGB(bg);
-      for(let k=0;k<=8;k++){const t=k/4-1,cc=t>=0?[47,109,246]:[224,59,59],a=Math.abs(t)**0.7;g.addColorStop(k/8,`rgb(${[0,1,2].map(i=>Math.round(b[i]+(cc[i]-b[i])*a)).join()})`);}
+      const cp=hexRGB(cPos),cn=hexRGB(cN);for(let k=0;k<=8;k++){const t=dif?k/4-1:k/8,cc=t>=0?cp:cn,a=Math.abs(t)**0.7;g.addColorStop(k/8,`rgb(${[0,1,2].map(i=>Math.round(b[i]+(cc[i]-b[i])*a)).join()})`);}
       cx.fillStyle=g;cx.fillRect(bx+10,y-8,140,10);cx.strokeStyle=mut;cx.strokeRect(bx+10,y-8,140,10);cx.fillStyle=fg;
-      cx.textAlign='left';cx.fillText('−'+vm,bx+10,y+14);cx.textAlign='center';cx.fillText('0',bx+80,y+14);cx.textAlign='right';cx.fillText('+'+vm,bx+150,y+14);cx.textAlign='left';
+      cx.textAlign='left';cx.fillText(dif?'−'+vm:'0',bx+10,y+14);if(dif){cx.textAlign='center';cx.fillText('0',bx+80,y+14);}cx.textAlign='right';cx.fillText('+'+vm,bx+150,y+14);cx.textAlign='left';
       cx.fillText(`step ${cs}${unitS}`,bx+160,y+1);y+=36;}
     else{cx.fillStyle=fg;cx.fillText(`step ${cs}${unitS}`,bx+10,y);y+=18;}
     if(H){cx.setLineDash([9,5]);cx.strokeStyle=ORG;cx.lineWidth=2;cx.beginPath();cx.moveTo(bx+10,y-4);cx.lineTo(bx+32,y-4);cx.stroke();cx.setLineDash([]);cx.fillStyle=fg;cx.fillText('Harker plane',bx+37,y);
@@ -300,7 +306,7 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{
 $('pcoef').addEventListener('change',()=>{pvol=null;pv.x=pv.y=0;recompute();});
 $('pscl').addEventListener('change',()=>{setMode();if(pvol){calcScale();live();}}); // only the scale changes: no new FFT
 $('pdmin').addEventListener('input',recompute);
-['pmap','ppos','pzoom','pgstep','pcstep','psat','pshowH','pshowV','pvsrc','pvmin','pshowLegend','pcm0','pcm1','pax0','pax1','pax2'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
+['pmap','ppos','pzoom','pgstep','pcstep','psat','pshowH','pshowV','pvsrc','pvmin','pshowLegend','pcm0','pcm1','pcm2','pax0','pax1','pax2'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
 ['ppos','pzoom','pgstep'].forEach(id=>$(id).addEventListener('input',quick));
 document.querySelectorAll('input[name=paxis]').forEach(r=>r.addEventListener('change',()=>{pv.x=pv.y=0;}));
 document.querySelectorAll('[data-pos]').forEach(b=>b.addEventListener('click',()=>{$('ppos').value=b.dataset.pos;syncOut();live();}));

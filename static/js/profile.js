@@ -5,7 +5,8 @@
 // hovering the strip (or the line in the map) moves a marker in the other one.
 window.makeProfile=function(cfg){
 const PF={line:null,draft:null,hover:null,dkey:'',dat:null,ver:0,prev:null},cv=cfg.cv,pc=cfg.pc,stage=cfg.stage,$id=k=>document.getElementById(cfg.ids[k]);
-const LINE='#0ea5a4',COL={fo:'#2f6df6',fc:'#8a909c',df:'#e03b3b'},KEYS=['fo','fc','df'];
+const LINE='#0ea5a4',KEYS=['fo','fc','df'],COL={fo:'#2563eb',fc:'#8a909c',df:'#14953a'};
+const colSync=()=>{const st=getComputedStyle(document.documentElement);COL.fo=st.getPropertyValue('--map-fo').trim()||COL.fo;COL.df=st.getPropertyValue('--map-pos').trim()||COL.df;COL.dfn=st.getPropertyValue('--map-neg').trim()||'#d92d2d';}; // ρ(Fo) and Δρ in the map colours (View card); Δρ in two colours, + above and − below zero
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const fmt=(x,d=1)=>(Math.abs(x)<10?x.toFixed(d+1):x.toFixed(d));
 const proj=(fr,c)=>{const d=[c[0]-fr.o[0],c[1]-fr.o[1],c[2]-fr.o[2]];return{u:dot(d,fr.e1),v:dot(d,fr.e2),w:dot(d,fr.n)};};
@@ -79,21 +80,26 @@ function drawStrip(){
   for(const a of D.near){if(a.perp>0.6)continue;const x=X(a.s),row=x-rowEnd[0]>cfg.markGap?0:x-rowEnd[1]>cfg.markGap?1:0;if(x-rowEnd[row]<cfg.markGap*0.55&&a.w!==undefined)continue;rowEnd[row]=x;
     g.strokeStyle=bd;g.lineWidth=1;g.setLineDash([1,3]);g.beginPath();g.moveTo(x,mT+11+row*11);g.lineTo(x,mT+ph);g.stroke();g.setLineDash([]);g.fillStyle=fg;g.fillText(a.lab,x,mT+5+row*11);}
   g.save();g.beginPath();g.rect(mL,mT,pw,ph);g.clip();g.lineJoin='round';
-  for(const[k]of show){g.strokeStyle=COL[k];g.lineWidth=k==='fc'?1.6:2;g.setLineDash(k==='fc'?[5,3]:[]);g.beginPath();
-    for(let i=0;i<D.n;i+=Math.max(1,Math.floor(D.n/(pw*1.5)))){const x=X(D.s[i]),y=Y(D[k][i]);i?g.lineTo(x,y):g.moveTo(x,y);}g.stroke();}
+  colSync();for(const[k]of show){g.lineWidth=k==='fc'?1.6:2;g.setLineDash(k==='fc'?[5,3]:[]);const cur=new Path2D();
+    for(let i=0;i<D.n;i+=Math.max(1,Math.floor(D.n/(pw*1.5)))){const x=X(D.s[i]),y=Y(D[k][i]);i?cur.lineTo(x,y):cur.moveTo(x,y);}
+    if(k!=='df'){g.strokeStyle=COL[k];g.stroke(cur);continue;}
+    const y0=Math.min(Math.max(Y(0),mT),mT+ph); // Δρ: the part above zero in the + colour, the part below in the − colour
+    for(const[c,top,hgt]of[[COL.df,mT,y0-mT],[COL.dfn,y0,mT+ph-y0]]){if(hgt<=0)continue;g.save();g.beginPath();g.rect(mL,top,pw,hgt);g.clip();g.strokeStyle=c;g.stroke(cur);g.restore();}}
   g.restore();g.setLineDash([]);
   g.textAlign='left';g.fillStyle=fg;g.font='600 12px system-ui';const L=PF.line;
   const title=`${L.labA||'•'} → ${L.labB||'•'}   ${D.len.toFixed(2)} Å`;g.fillText(title,mL,13);g.font='11px system-ui';
   const moved=L.moved&&Math.abs(L.moved)>1e-6&&L.movedFmt?'moved '+L.movedFmt(L.moved)+' with the section':'',subs=[cfg.sub?cfg.sub():'',moved].filter(Boolean).join('   ·   ');
   if(subs){g.fillStyle=mut;g.fillText('   '+subs,mL+g.measureText(title).width*1.07,13);} // e.g. relative to the cell mean
-  let lx=w-mR-26;g.textAlign='right';for(const[k,name]of show.slice().reverse()){g.fillStyle=fg;g.fillText(name,lx,13);const tw=g.measureText(name).width;g.strokeStyle=COL[k];g.lineWidth=2;g.setLineDash(k==='fc'?[4,2]:[]);g.beginPath();g.moveTo(lx-tw-22,13);g.lineTo(lx-tw-5,13);g.stroke();g.setLineDash([]);lx-=tw+34;}
+  let lx=w-mR-26;g.textAlign='right';for(const[k,name]of show.slice().reverse()){g.fillStyle=fg;g.fillText(name,lx,13);const tw=g.measureText(name).width;g.lineWidth=2;g.setLineDash(k==='fc'?[4,2]:[]);
+    if(k==='df'){g.strokeStyle=COL.df;g.beginPath();g.moveTo(lx-tw-22,13);g.lineTo(lx-tw-13.5,13);g.stroke();g.strokeStyle=COL.dfn;g.beginPath();g.moveTo(lx-tw-13.5,13);g.lineTo(lx-tw-5,13);g.stroke();}
+    else{g.strokeStyle=COL[k];g.beginPath();g.moveTo(lx-tw-22,13);g.lineTo(lx-tw-5,13);g.stroke();}g.setLineDash([]);lx-=tw+34;}
   g.fillStyle=mut;g.font='16px system-ui';g.textAlign='right';g.fillText('×',w-6,12);
   if(PF.hover!=null&&PF.hover>=0&&PF.hover<=D.tot){
     const s=PF.hover,v=valAt(D,s),x=X(s);g.strokeStyle=LINE;g.lineWidth=1.2;g.beginPath();g.moveTo(x,mT);g.lineTo(x,mT+ph);g.stroke();
     const lines=[`${s.toFixed(2)} Å`+(cfg.coord?'   '+cfg.coord(at(D,s)):''),...show.map(([k,n])=>`${n} ${v[k].toFixed(2)}`)];g.font='11px system-ui';
     const bw=Math.max(...lines.map(t=>g.measureText(t).width))+14,bh=lines.length*14+8,bx=x+bw+10>mL+pw?x-bw-8:x+8,by=mT+22;
     g.fillStyle=bgc;g.globalAlpha=0.92;g.fillRect(bx,by,bw,bh);g.globalAlpha=1;g.strokeStyle=bd;g.strokeRect(bx,by,bw,bh);
-    g.textAlign='left';lines.forEach((t,i)=>{g.fillStyle=i?COL[show[i-1][0]]:fg;g.fillText(t,bx+7,by+11+i*14);});
+    g.textAlign='left';lines.forEach((t,i)=>{const k=i?show[i-1][0]:null;g.fillStyle=!k?fg:k==='df'&&v.df<0?COL.dfn:COL[k];g.fillText(t,bx+7,by+11+i*14);});
   }
   pc._geom={mL,pw,w,h,tot:D.tot};
 }
@@ -189,11 +195,11 @@ return api;
 (function(){
 const FP=makeProfile({
   cv:$('cv'),pc:$('pfc'),stage:$('main-fourier'),ids:{ext:'pfext',fo:'pfFo',fc:'pfFc',df:'pfDif',clear:'pfClear',info:'pfInfo'},
-  names:['ρ(Fo)','ρ(Fc)','Δρ'],unit:()=>'e/Å³',axis:()=>'ρ (e/Å³)',sub:()=>$('type').value.endsWith('_abs')?'absolute (with F000)':'relative to the cell mean',hint:'Shift + drag on the map from atom to atom.',snap:0.7,markGap:34,
+  names:['ρ(Fo)','ρ(Fc)','Δρ'],unit:()=>'e/Å³',axis:()=>'ρ (e/Å³)',sub:()=>absMap()?'absolute (with F000)':'relative to the cell mean',hint:'Shift + drag on the map from atom to atom.',snap:0.7,markGap:34,
   ready:()=>!!(model&&vol),
-  key:()=>$('type').value,
-  note:()=>$('type').value.endsWith('_abs')?', absolute density (with F000)':', density relative to the cell mean',
-  sampler:()=>makeSampler(vol,$('type').value.endsWith('_abs')?f000(model).v/model.V:0,1),
+  key:()=>String(absMap()),
+  note:()=>absMap()?', absolute density (with F000)':', density relative to the cell mean',
+  sampler:()=>makeSampler(vol,absMap()?f000(model).v/model.V:0,1),
   view:()=>last&&last[5]?{fr:last[5],ext:last[2]}:null,
   pts:()=>model.atoms.concat(model.qpeaks||[]).flatMap(a=>model.ops.map(o=>({f:[0,1,2].map(i=>dot(o.R[i],a.x)+o.t[i]),lab:a.lab}))),
   cands:(P,u,v,fr)=>{ // atoms of the section, and the molecule around it (also the parts beside the section)

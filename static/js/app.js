@@ -113,61 +113,89 @@ function setResLimit(){
   syncOut();
 }
 document.querySelectorAll('input[type=range]').forEach(r=>r.addEventListener('input',syncOut));syncOut();
-$('type').addEventListener('change',()=>{$('cstep').value=$('type').value==='diff'?0.05:0.5;syncOut();});
 // ---- live view: 3D density once per file / resolution limit, sections are cut out instantly ----
-let goodLabs=[],planeMsg='',offc=null,vol=null,pending=false,dTimer=null,drag=false,quick=false,qt=null;const view={x:0,y:0};
+let SC={vol:null,key:'',pair:null},goodLabs=[],planeMsg='',offc=null,vol=null,pending=false,dTimer=null,drag=false,quick=false,qt=null;const view={x:0,y:0};
 function computeVolume(){vol=density3D(model,volTerms(model,window.simPrep?simPrep(prep):prep,+$('dmin').value||0));if(window.profileInvalidate)profileInvalidate();}
 function render(){
   if(!vol)return;
   try{
     fitCanvas(cv);
-    const fast=drag||quick,ext=4/(+$('zoom').value||1),E=mapExt(cv,ext),step=Math.max(+$('gstep').value,2*(4/(+$('zoom').value||1))/((fast?121:241)-1)),cs=+$('cstep').value,type=$('type').value,F=f000(model);
+    const fast=drag||quick,ext=4/(+$('zoom').value||1),E=mapExt(cv,ext),step=Math.max(+$('gstep').value,2*(4/(+$('zoom').value||1))/((fast?121:241)-1)),cs=+$('cstep').value,showD=$('showDiff').checked,showB=$('showFo').checked,btype=$('type').value,absB=showB&&btype.endsWith('_abs'),F=f000(model);
     let lab3=['a1','a2','a3'].map(i=>$(i).value),fr;const mkFrame=l=>window.orientFrame?orientFrame(model,l,+$('off').value||0):planeFrame(model,l,+$('off').value||0); // orientFrame: plane through the atoms, optionally turned (orient.js)
     try{fr=mkFrame(lab3);if(lab3.join()!==goodLabs.join())planeMsg='';goodLabs=lab3;}
     catch(err){ // three atoms that give no plane: the lists go back to the last plane, which stays
       if(!(err instanceof PlaneError)||!goodLabs.length||goodLabs.join()===lab3.join())throw err;
       planeMsg=`Plane not changed: ${err.message}. Choose another atom.`;lab3=goodLabs;lab3.forEach((l,i)=>{$('a'+(i+1)).value=l;});fr=mkFrame(lab3);}
     fr.o=fr.o.map((v,i)=>v+view.x*fr.e1[i]+view.y*fr.e2[i]); // pan: shifts the centre of the section within its plane
-    const mp=samplePlane(model,vol,fr,E,step,type,type.endsWith('_abs')?F.v/model.V:0,fast);
+    // the interpolated section (Fo and Fc) is kept while plane, view and 3D grid stay the same: contour steps, colours,
+    // map choice and the colour scale then only redraw
+    const sKey=[...fr.o,...fr.e1,...fr.e2].map(x=>x.toFixed(6)).join()+'|'+E.join()+'|'+step+'|'+fast;
+    if(SC.vol!==vol||SC.key!==sKey)SC={vol,key:sKey,pair:(showD||showB)?samplePair(model,vol,fr,E,step,fast):null};
+    if(!SC.pair&&(showD||showB))SC.pair=samplePair(model,vol,fr,E,step,fast);
+    const maps={d:showD?mapFromPair(SC.pair,'diff'):null,b:showB?mapFromPair(SC.pair,btype,absB?F.v/model.V:0):null,btype};
+    const type=[showD?'diff':'',showB?btype:''].filter(Boolean).join('+')||'atoms';
     qOver=model.qpeaks&&model.qpeaks.length&&$('showQ').checked?overlay({M:model.M,Mi:model.Mi,ops:model.ops,atoms:model.qpeaks.map(q=>Object.assign({q:true},q))},fr,Math.max(...E),+$('slab').value||0.4):null; // Q peaks of a .res
-    last=[mp,cs,ext,overlay(model,fr,Math.max(...E),Math.max(+$('slab').value||0.4,window.simGhosts&&simGhosts()?1.2:0)),type,fr];$('png').disabled=false;$('cpng').disabled=false;
+    last=[maps,cs,ext,overlay(model,fr,Math.max(...E),Math.max(+$('slab').value||0.4,window.simGhosts&&simGhosts()?1.2:0)),type,fr];$('png').disabled=false;$('cpng').disabled=false;
     if(window.profileUpdate)profileUpdate();
-    $('info').textContent=baseInfo+'\n'+draw(...last)+(type.endsWith('_abs')?`\nF000 = ${F.v.toFixed(1)} e (${F.src}) -> +${(F.v/model.V).toFixed(3)} e/Å³ added`:'')+(window.simInfo?simInfo():'')+(window.orientInfo?orientInfo():'')+(planeMsg?'\n'+planeMsg:'')+(window.profileInfo?profileInfo():'');
+    $('info').textContent=baseInfo+'\n'+draw(...last)+(absB?`\nF000 = ${F.v.toFixed(1)} e (${F.src}) -> +${(F.v/model.V).toFixed(3)} e/Å³ added`:'')+(window.simInfo?simInfo():'')+(window.orientInfo?orientInfo():'')+(planeMsg?'\n'+planeMsg:'')+(window.profileInfo?profileInfo():'');
   }catch(err){$('info').textContent='Error: '+err.message;}
 }
 const live=()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;render();});}};
 // atoms in the map: 'none', 'slab' (atoms and bonds within the atom slab) or 'mol' (slab + the bonded molecule, orient.js)
 window.atomMode=()=>(document.querySelector('input[name=atmode]:checked')||{value:'slab'}).value;
-// colour scale of the blue/red shading: auto = max |ρ| of the section; fixed = a value per map type (log slider 0.01 … 100 e/Å³),
-// kept across files, so maps of different refinement stages are coloured alike
-const CS={fix:{}},csFromPos=p=>10**(-2+4*p/1000),csToPos=v=>Math.round(Math.min(1000,Math.max(0,(Math.log10(v)+2)*250)));
-const csFmt=v=>v>=10?v.toFixed(1):v>=0.1?v.toFixed(2):v.toFixed(3);
+// Map colours: Fo − Fc green (+) and red (−), the optional density map (Fo, 2Fo − Fc, Fc ...) blue; all three can be changed.
+// The colours come from the CSS variables --map-pos, --map-neg and --map-fo (light and dark theme).
+// Display (View card): 'lines' = coloured contour lines, 'shade' = lines + shaded density, 'bw' = black / white for print.
+// The shading belongs to the difference map, or to the blue map when the difference map is off; it saturates at the
+// colour scale Colour scale ±: auto (strongest point of the section) or a fixed value.
+const BNAME={fo:'Fo','2fofc':'2Fo−Fc',fc:'Fc',fo_abs:'Fo (abs.)',fc_abs:'Fc (abs.)'};
+// map colours (View card): pickers set --map-pos / --map-neg / --map-fo on <html>, which overrides both themes;
+// Default removes them again. Kept in localStorage, so a page reload keeps them.
+const MC={colPos:'--map-pos',colNeg:'--map-neg',colMap:'--map-fo'},root=document.documentElement;
+const toHex=c=>{c=c.trim();if(/^#[0-9a-f]{6}$/i.test(c))return c;if(/^#[0-9a-f]{3}$/i.test(c))return'#'+[...c.slice(1)].map(x=>x+x).join('');return'#000000';};
+const mcSync=()=>{const st=getComputedStyle(root);for(const[id,v]of Object.entries(MC))$(id).value=toHex(st.getPropertyValue(v));};
+const mcRedraw=()=>{live();if(window.profileUpdate)profileUpdate();const p=$('ppos');if(p)p.dispatchEvent(new Event('input'));}; // Patterson redraws through its own handler
+const mcSave=()=>{try{const o={};for(const v of Object.values(MC)){const x=root.style.getPropertyValue(v);if(x)o[v]=x;}localStorage.setItem('mapColours',JSON.stringify(o));}catch(_){}};
+try{const o=JSON.parse(localStorage.getItem('mapColours')||'{}');for(const[k,v]of Object.entries(o))if(Object.values(MC).includes(k)&&/^#[0-9a-f]{6}$/i.test(v))root.style.setProperty(k,v);}catch(_){}
+for(const[id,v]of Object.entries(MC))$(id).addEventListener('input',()=>{root.style.setProperty(v,$(id).value);mcSave();mcRedraw();});
+$('colReset').addEventListener('click',()=>{for(const v of Object.values(MC))root.style.removeProperty(v);try{localStorage.removeItem('mapColours');}catch(_){}mcSync();mcRedraw();});
+mcSync();{const mq=matchMedia('(prefers-color-scheme: dark)');if(mq.addEventListener)mq.addEventListener('change',mcSync);}
+window.absMap=()=>$('showFo').checked&&$('type').value.endsWith('_abs'); // absolute density (with F000) only when such a density map is shown
+// colour scale of the shading: auto = max |ρ| of the section; fixed = a value per shaded map ('diff' or 'blue'),
+// log slider 0.01 … 100 e/Å³, kept across files, so maps of different refinement stages are coloured alike
+const CS={fix:{},last:1},csFromPos=p=>10**(-2+4*p/1000),csToPos=v=>Math.round(Math.min(1000,Math.max(0,(Math.log10(v)+2)*250)));
+const csFmt=v=>v>=10?v.toFixed(1):v>=0.1?v.toFixed(2):v.toFixed(3),csKey=()=>$('showDiff').checked?'diff':'blue';
 function csSync(vm,auto){$('csat').value=csToPos(vm);$('csatVal').textContent=(auto?'auto · ':'')+csFmt(vm)+' e/Å³';}
-$('csat').addEventListener('input',()=>{$('csAuto').checked=false;CS.fix[$('type').value]=csFromPos(+$('csat').value);live();}); // moving the slider fixes the scale
-$('csAuto').addEventListener('change',()=>{if(!$('csAuto').checked&&last)CS.fix[$('type').value]=CS.last||1;live();});
-const csEnable=()=>{const col=$('cm1').checked;$('csat').disabled=!col;$('csAuto').disabled=!col;$('csatBox').style.opacity=col?'':'.5';};
-['cm0','cm1'].forEach(id=>$(id).addEventListener('change',csEnable));csEnable();
-['a1','a2','a3','off','slab','zoom','gstep','cstep','type','am0','am1','am2','showQ','showLegend','cm0','cm1'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
+$('csat').addEventListener('input',()=>{$('csAuto').checked=false;CS.fix[csKey()]=csFromPos(+$('csat').value);live();}); // moving the slider fixes the scale
+$('csAuto').addEventListener('change',()=>{if(!$('csAuto').checked)CS.fix[csKey()]=CS.last||1;live();});
+const csEnable=()=>{const on=mapMode()==='shade';$('csat').disabled=!on;$('csAuto').disabled=!on;$('csatBox').style.opacity=on?'':'.5';};
+['cm0','cm1','cm2'].forEach(id=>$(id).addEventListener('change',csEnable));
+window.mapMode=()=>(document.querySelector('input[name=cmode]:checked')||{value:'shade'}).value;csEnable();
+['a1','a2','a3','off','slab','zoom','gstep','cstep','fstep','type','showDiff','showFo','am0','am1','am2','showQ','showLegend','cm0','cm1','cm2'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
 $('dmin').addEventListener('input',()=>{clearTimeout(dTimer);dTimer=setTimeout(()=>{if(!model||!model.atoms.length)return;computeVolume();render();},150);});
-function draw(mp,cs,ext,atoms,type){
+const mapRange=mp=>{let mn=1e9,mx=-1e9;for(const x of mp.g){if(x<mn)mn=x;if(x>mx)mx=x;}return[mn,mx];};
+function draw(maps,cs,ext,atoms,type){
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg'),bg=css.getPropertyValue('--bg'),mut=css.getPropertyValue('--mut');
-  const W=cv.width,H=cv.height,S=Math.min(W,H)/(2*ext),ux=u=>W/2+u*S,vy=v=>H/2-v*S,sx=i=>ux(-mp.eu+i*mp.gs),sy=j=>vy(-mp.ev+j*mp.gs); // S: px per Å, same along u and v
+  const cP=css.getPropertyValue('--map-pos').trim()||'#14953a',cN=css.getPropertyValue('--map-neg').trim()||'#d92d2d',cB=css.getPropertyValue('--map-fo').trim()||'#2563eb';
+  const W=cv.width,H=cv.height,S=Math.min(W,H)/(2*ext),ux=u=>W/2+u*S,vy=v=>H/2-v*S; // S: px per Å, same along u and v
   ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-  let mn=1e9,mx=-1e9;for(const x of mp.g){if(x<mn)mn=x;if(x>mx)mx=x;}
-  const col=document.querySelector('input[name=cmode]:checked').value==='col',vAuto=Math.max(Math.abs(mn),Math.abs(mx))||1,csAuto=$('csAuto').checked;
-  CS.last=vAuto;if(!csAuto&&!(CS.fix[type]>0))CS.fix[type]=vAuto; // first fixed value of a map type: the current maximum
-  const vm=csAuto?vAuto:CS.fix[type];csSync(vm,csAuto);
-  if(col){ // shaded density: blue = positive, red = negative, background colour = zero
-    const n=mp.nu,nv=mp.nv;if(!offc||offc.width!==n||offc.height!==nv){offc=document.createElement('canvas');offc.width=n;offc.height=nv;}const off=offc,o=off.getContext('2d'),im=o.createImageData(n,nv),b=hexRGB(bg);
-    for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=mp.g[j*n+i]/vm,c=t>=0?[47,109,246]:[224,59,59],a=Math.min(1,Math.abs(t))**0.7,p=((nv-1-j)*n+i)*4;
+  const mode=mapMode(),bw=mode==='bw',D=maps.d,B=maps.b,fs=+$('fstep').value,rD=D?mapRange(D):null,rB=B?mapRange(B):null;
+  const shadeMp=mode==='shade'?(D||B):null,auto=$('csAuto').checked||CS.fix[D?'diff':'blue']===undefined;
+  let vm=0;if(shadeMp){if(auto){const r=D?rD:rB;vm=Math.max(Math.abs(r[0]),Math.abs(r[1]),1e-6);CS.last=vm;}else vm=CS.fix[D?'diff':'blue'];csSync(vm,auto);}
+  if(shadeMp){ // shaded density below the lines
+    const mp=shadeMp,n=mp.nu,nv=mp.nv;if(!offc||offc.width!==n||offc.height!==nv){offc=document.createElement('canvas');offc.width=n;offc.height=nv;}
+    const o=offc.getContext('2d'),im=o.createImageData(n,nv),b=hexRGB(bg),cp=hexRGB(D?cP:cB),cn=hexRGB(cN);
+    for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=mp.g[j*n+i]/vm,p=((nv-1-j)*n+i)*4,a=(t<0&&!D)?0:Math.min(1,Math.abs(t))**0.7,c=t>=0?cp:cn;
       for(let k=0;k<3;k++)im.data[p+k]=b[k]+(c[k]-b[k])*a;im.data[p+3]=255;}
-    o.putImageData(im,0,0);ctx.imageSmoothingEnabled=true;const q=mp.gs/2;ctx.drawImage(off,0,0,n,nv,ux(-mp.eu-q),vy(mp.ev+q),n*mp.gs*S,nv*mp.gs*S);
+    o.putImageData(im,0,0);ctx.imageSmoothingEnabled=true;const q=mp.gs/2;ctx.drawImage(offc,0,0,n,nv,ux(-mp.eu-q),vy(mp.ev+q),n*mp.gs*S,nv*mp.gs*S);
   }
-  const k0=Math.max(Math.ceil(mn/cs),-40),k1=Math.min(Math.floor(mx/cs),40);
-  ctx.strokeStyle=fg;ctx.lineWidth=1.3;ctx.globalAlpha=col?0.6:1;
-  const segs=contourAll(mp.g,mp.nu,cs,k0,k1,mp.nv);
-  [[0,[]],[1,[6,4]],[2,[1.5,3.5]]].forEach(([t,dash])=>{const S=segs[t];if(!S.n)return;ctx.setLineDash(dash);ctx.beginPath();
-    for(let q=0;q<S.n;q+=4){ctx.moveTo(sx(S.a[q]),sy(S.a[q+1]));ctx.lineTo(sx(S.a[q+2]),sy(S.a[q+3]));}ctx.stroke();});
+  const lines=(mp,step,k0,k1,specs)=>{ // specs: [buffer (0 = +, 1 = −), colour, dash, width]; the zero level is not drawn
+    if(k1<k0)return;const segs=contourAll(mp.g,mp.nu,step,k0,k1,mp.nv),sx=i=>ux(-mp.eu+i*mp.gs),sy=j=>vy(-mp.ev+j*mp.gs);
+    for(const[t,c,dash,lw]of specs){const Sg=segs[t];if(!Sg.n)continue;ctx.strokeStyle=c;ctx.lineWidth=lw;ctx.setLineDash(dash);ctx.beginPath();
+      for(let q=0;q<Sg.n;q+=4){ctx.moveTo(sx(Sg.a[q]),sy(Sg.a[q+1]));ctx.lineTo(sx(Sg.a[q+2]),sy(Sg.a[q+3]));}ctx.stroke();}};
+  if(B)lines(B,fs,1,Math.min(Math.floor(rB[1]/fs),60),[[0,bw?mut:cB,[],1.1]]); // blue map first (below), positive levels only
+  if(D){const sh=!!shadeMp;ctx.globalAlpha=sh?0.6:1; // over its own green / red shading the difference lines are drawn dark
+    lines(D,cs,Math.max(Math.ceil(rD[0]/cs),-40),Math.min(Math.floor(rD[1]/cs),40),[[0,bw||sh?fg:cP,[],sh?1.2:1.4],[1,bw||sh?fg:cN,[6,4],sh?1.2:1.4]]);}
   ctx.globalAlpha=1;ctx.setLineDash([]);ctx.font='13px system-ui';ctx.textAlign='center';ctx.strokeStyle=mut;ctx.lineWidth=2.5;
   const sl=+$('slab').value||0.4,miss=window.simMissing||(()=>false),at0=atomMode()!=='none'?atoms.filter(a=>miss(a.lab)||Math.abs(a.dz)<sl):[],at2=at0.filter(a=>!miss(a.lab));
   if(window.orientDraw)orientDraw(ux,vy,fg,bg,mut); // molecule skeleton, picked atoms, pivot
@@ -184,22 +212,27 @@ function draw(mp,cs,ext,atoms,type){
   if(window.simGhosts&&simGhosts()){ctx.save();ctx.setLineDash([3,3]);ctx.lineWidth=1.5;ctx.strokeStyle=mut;ctx.fillStyle=mut; // atoms that are not in the model yet
     for(const a of at0)if(miss(a.lab)){const o=Math.abs(a.dz)>=sl;ctx.globalAlpha=o?.6:1;ctx.beginPath();ctx.arc(ux(a.u),vy(a.v),7,0,7);ctx.stroke(); // paler and with its height when it lies beside the plane
       ctx.fillText(a.el+(o?` ${a.dz>0?'+':'−'}${Math.abs(a.dz).toFixed(1)} Å`:''),ux(a.u),vy(a.v)-12);}ctx.restore();}
-  ctx.strokeStyle=fg;
   const L=S;ctx.strokeStyle=fg;ctx.fillStyle=fg;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(20,H-24);ctx.lineTo(20+L,H-24);ctx.stroke();
   ctx.textAlign='left';ctx.fillText('1 Å',20,H-32);
-  if($('showLegend').checked){ // legend box, bottom right
-    const bx=W-292,by=H-80,bw=276,bh=64;ctx.globalAlpha=.9;ctx.fillStyle=bg;ctx.fillRect(bx,by,bw,bh);ctx.globalAlpha=1;
-    ctx.strokeStyle=mut;ctx.lineWidth=1;ctx.strokeRect(bx,by,bw,bh);ctx.font='12px system-ui';ctx.textAlign='left';ctx.fillStyle=fg;ctx.lineWidth=1.3;
-    let x=bx+10;for(const[d,t,w]of[[[],'positive',85],[[6,4],'negative',90],[[1.5,3.5],'zero',0]]){
-      ctx.strokeStyle=fg;ctx.setLineDash(d);ctx.beginPath();ctx.moveTo(x,by+16);ctx.lineTo(x+22,by+16);ctx.stroke();ctx.setLineDash([]);ctx.fillText(t,x+27,by+20);x+=w;}
-    if(col){const g=ctx.createLinearGradient(bx+10,0,bx+150,0),b=hexRGB(bg);
-      for(let k=0;k<=8;k++){const t=k/4-1,c=t>=0?[47,109,246]:[224,59,59],a=Math.abs(t)**0.7;g.addColorStop(k/8,`rgb(${[0,1,2].map(i=>Math.round(b[i]+(c[i]-b[i])*a)).join()})`);}
-      ctx.fillStyle=g;ctx.fillRect(bx+10,by+28,140,10);ctx.strokeStyle=mut;ctx.strokeRect(bx+10,by+28,140,10);
-      ctx.fillStyle=fg;ctx.textAlign='left';ctx.fillText('−'+vm.toFixed(2),bx+10,by+54);ctx.textAlign='center';ctx.fillText('0',bx+80,by+54);ctx.textAlign='right';ctx.fillText('+'+vm.toFixed(2),bx+150,by+54);ctx.textAlign='left';
-      ctx.fillStyle=mut;ctx.fillText(csAuto?'auto scale':'fixed scale',bx+160,by+54);}
-    ctx.fillStyle=fg;ctx.fillText(`step ${cs} e/Å³`,col?bx+160:bx+10,col?by+37:by+42);
+  if($('showLegend').checked&&(D||B)){ // legend box, bottom right: line samples, steps, colour bar of the shading
+    ctx.font='12px system-ui';const items=[];
+    if(D)items.push([bw||shadeMp?fg:cP,[],'Fo−Fc +',1.4],[bw||shadeMp?fg:cN,[6,4],'Fo−Fc −',1.4]);if(B)items.push([bw?mut:cB,[],BNAME[maps.btype]||'density map',1.1]);
+    const stepTxt=[D?`Fo−Fc step ${cs}`:'',B?`${BNAME[maps.btype]} step ${fs}`:''].filter(Boolean).join(' · ')+' e/Å³';
+    const iw=items.reduce((s,it)=>s+36+ctx.measureText(it[2]).width,0)-8,bw2=Math.max(iw,ctx.measureText(stepTxt).width,shadeMp?250:0)+20,bh=shadeMp?86:50,bx=W-bw2-16,by=H-bh-16;
+    ctx.globalAlpha=.9;ctx.fillStyle=bg;ctx.fillRect(bx,by,bw2,bh);ctx.globalAlpha=1;ctx.strokeStyle=mut;ctx.lineWidth=1;ctx.strokeRect(bx,by,bw2,bh);ctx.textAlign='left';
+    let x=bx+10;for(const[c,d,t,lw]of items){ctx.strokeStyle=c;ctx.lineWidth=lw+0.4;ctx.setLineDash(d);ctx.beginPath();ctx.moveTo(x,by+16);ctx.lineTo(x+22,by+16);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=fg;ctx.fillText(t,x+27,by+20);x+=36+ctx.measureText(t).width;}
+    ctx.fillStyle=mut;ctx.fillText(stepTxt,bx+10,by+40);
+    if(shadeMp){const g=ctx.createLinearGradient(bx+10,0,bx+150,0),b=hexRGB(bg),cp=hexRGB(D?cP:cB),cn=hexRGB(cN);
+      for(let k=0;k<=8;k++){const t=D?k/4-1:k/8,c=t>=0?cp:cn,a=Math.abs(t)**0.7;g.addColorStop(k/8,`rgb(${[0,1,2].map(i=>Math.round(b[i]+(c[i]-b[i])*a)).join()})`);}
+      ctx.fillStyle=g;ctx.fillRect(bx+10,by+52,140,10);ctx.strokeStyle=mut;ctx.strokeRect(bx+10,by+52,140,10);ctx.fillStyle=fg;
+      ctx.textAlign='left';ctx.fillText(D?'−'+vm.toFixed(2):'0',bx+10,by+78);if(D){ctx.textAlign='center';ctx.fillText('0',bx+80,by+78);}ctx.textAlign='right';ctx.fillText('+'+vm.toFixed(2),bx+150,by+78);
+      ctx.textAlign='left';ctx.fillStyle=mut;ctx.fillText(auto?'e/Å³ (auto)':'e/Å³ (fixed)',bx+158,by+62);}
   }
-  return `map range ${mn.toFixed(2)} … ${mx.toFixed(2)} e/Å³, contour step ${cs} (solid +, dashed −, dotted 0)`+(col?`, colour scale ±${csFmt(vm)} e/Å³ (${csAuto?'auto':'fixed'})`:'');
+  const out=[];
+  if(D)out.push(`Fo−Fc ${rD[0].toFixed(2)} … ${rD[1].toFixed(2)} e/Å³, step ${cs} (${bw?'solid +, dashed −':'green +, red − dashed'})`);
+  if(B)out.push(`${BNAME[maps.btype]} ${rB[0].toFixed(2)} … ${rB[1].toFixed(2)} e/Å³, step ${fs} (positive levels)`);
+  if(shadeMp)out.push(`shading: ${D?'Fo−Fc':BNAME[maps.btype]}, full colour at ±${csFmt(vm)} e/Å³ (${auto?'auto':'fixed'})`);
+  return out.length?out.join('\n'):'no map shown (Fo − Fc and the density map are switched off)';
 }
 
 // PNG export of the canvas as displayed
