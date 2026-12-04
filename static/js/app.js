@@ -59,6 +59,19 @@ async function loadModel(label,first,build){
     await setupModel(false);
   }catch(err){$('info').textContent='Error: '+err.message;}
 }
+// atoms offered for the plane: no H / D (all atoms only when there are fewer than three others)
+const planeAtoms=m=>{const h=m.atoms.filter(a=>a.el!=='H'&&a.el!=='D');return h.length>=3?h:m.atoms;};
+// each list greys out the atoms that give no plane with the two atoms chosen in the other lists (on a line, or the
+// same place), so the reason is seen before choosing; the note under the lists says which ones and why
+let planeOptKey='';
+function markPlaneOptions(){
+  const L=['a1','a2','a3'].map(id=>$(id).value),key=L.join('|');if(key===planeOptKey)return;planeOptKey=key;
+  const bad=new Set();
+  ['a1','a2','a3'].forEach((id,k)=>{for(const o of $(id).options){const T=L.slice();T[k]=o.value;let ok=true;
+    if(o.value!==L[k])try{planePoints(model,T);}catch(e){ok=!(e instanceof PlaneError);}
+    o.disabled=!ok;if(!ok)bad.add(o.value);}});
+  const n=$('planeNote');if(n){n.textContent=bad.size?`Greyed out: ${[...bad].slice(0,8).join(', ')}${bad.size>8?' …':''} (on one line with the other two atoms). To use ${bad.size>1?'them':'it'}, change one of the other atoms first.`:'';n.hidden=!bad.size;}
+}
 // first three non-H atoms that are not on one line (all atoms if there are fewer)
 function defaultPlane(){
   const L=model.atoms.filter(a=>a.el!=='H').map(a=>a.lab),A=L.length>=3?L:model.atoms.map(a=>a.lab),n=Math.min(A.length,12);
@@ -75,7 +88,8 @@ async function setupModel(keep){
   $('info').textContent=`${modelLabel}: ${prep.U.length} unique reflections, dmin = ${Math.min(...prep.U.map(u=>u.d)).toFixed(2)} Å (cell, space group, composition and R values: Structure card)`+
     (prep.nOmit?`\n${prep.nOmit} reflection${prep.nOmit>1?'s':''} left out by OMIT`:'')+(model.notes||[]).map(n=>'\n'+n).join('')+(window.qReport?qReport(model):'');
   const opt=l=>`<option>${l}</option>`,qs=model.qpeaks||[]; // Q peaks can define the plane too
-  for(const id of['a1','a2','a3'])$(id).innerHTML=model.atoms.map(a=>opt(a.lab)).join('')+(qs.length?`<optgroup label="Q peaks">${qs.map(q=>opt(q.lab)).join('')}</optgroup>`:'');
+  const heavy=planeAtoms(model);
+  for(const id of['a1','a2','a3'])$(id).innerHTML=heavy.map(a=>opt(a.lab)).join('')+(qs.length?`<optgroup label="Q peaks">${qs.map(q=>opt(q.lab)).join('')}</optgroup>`:'');
   if(window.qCardUpdate)qCardUpdate();
   baseInfo=$('info').textContent;if(window.infoUpdate)infoUpdate();
   $('tabFourier').disabled=noAt;
@@ -84,10 +98,10 @@ async function setupModel(keep){
     vol=null;last=null;
     $('info').textContent=baseInfo+'\nNo atoms: no Fourier map (no phases). The Patterson map works (Patterson tab), Fc² and vectors stay empty.';
     setResLimit();if(window.patReady)patReady();document.querySelector('.tab[data-tab=patterson]').click();return;}
-  const all=[...model.atoms.map(a=>a.lab),...qs.map(q=>q.lab)];
+  const all=[...heavy.map(a=>a.lab),...qs.map(q=>q.lab)];
   if(keep&&old.every(l=>all.includes(l))&&new Set(old).size===3)old.forEach((l,i)=>{$('a'+(i+1)).value=l;});
   else{if(window.orientReset)orientReset();defaultPlane().forEach((l,i)=>{$('a'+(i+1)).value=l;});} // default plane: the first three non-H atoms that span a plane
-  goodLabs=[];planeMsg='';
+  goodLabs=[];planeMsg='';planeOptKey='';
   $('info').textContent+='\nComputing 3D density ...';await new Promise(r=>setTimeout(r));
   if(window.simReady)simReady();setResLimit();computeVolume();render();if(window.patReady)patReady();
 }
@@ -126,6 +140,7 @@ function render(){
     catch(err){ // three atoms that give no plane: the lists go back to the last plane, which stays
       if(!(err instanceof PlaneError)||!goodLabs.length||goodLabs.join()===lab3.join())throw err;
       planeMsg=`Plane not changed: ${err.message}. Choose another atom.`;lab3=goodLabs;lab3.forEach((l,i)=>{$('a'+(i+1)).value=l;});fr=mkFrame(lab3);}
+    markPlaneOptions();
     fr.o=fr.o.map((v,i)=>v+view.x*fr.e1[i]+view.y*fr.e2[i]); // pan: shifts the centre of the section within its plane
     // the interpolated section (Fo and Fc) is kept while plane, view and 3D grid stay the same: contour steps, colours,
     // map choice and the colour scale then only redraw

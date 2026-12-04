@@ -92,7 +92,8 @@ function pick(e){
   const fr=last&&last[5];if(!fr||!O.base)return;
   const{u,v}=evUV(cv,e,last[2]);
   const cand=last[3].concat(qOver||[]).map(a=>({lab:a.lab,c:a.c,u:a.u,v:a.v,w:a.dz})); // atoms and drawn Q peaks
-  for(const a of molecule(O.base).atoms){const d=[0,1,2].map(i=>a.c[i]-fr.o[i]);cand.push({lab:a.lab,c:a.c,u:dot(d,fr.e1),v:dot(d,fr.e2),w:dot(d,fr.n)});}
+  const heavyOnly=model.atoms.filter(a=>a.el!=='H'&&a.el!=='D').length>=3; // as in the lists: no H / D
+  for(const a of molecule(O.base).atoms){if(heavyOnly&&(a.el==='H'||a.el==='D'))continue;const d=[0,1,2].map(i=>a.c[i]-fr.o[i]);cand.push({lab:a.lab,c:a.c,u:dot(d,fr.e1),v:dot(d,fr.e2),w:dot(d,fr.n)});}
   let best=null,bd=0.8;for(const a of cand){const s=Math.hypot(a.u-u,a.v-v)+0.15*Math.abs(a.w);if(s<bd){bd=s;best=a;}}
   if(!best)return;
   if(O.picks.length>=3)O.picks=[];O.msg='';

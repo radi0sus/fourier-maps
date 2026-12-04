@@ -20,6 +20,8 @@ OMIT h k l lines (in a .res / .ins, or in the `_shelx_res_file` of a CIF) leave 
 
 The plane goes through three sites; they must be at different places and not on one line (largest angle of the triangle below 178°). Otherwise the plane is not changed: the lists go back to the last plane and the log says why. The same holds for Cmd/Ctrl/Alt + click picks.
 
+The plane lists offer the non-H atoms (H and D only when there are fewer than three other atoms) and the Q peaks. Atoms that give no plane with the two atoms chosen in the other lists (on one line with them, or at the same place) are greyed out; a note under the lists names them.
+
 An atom chosen twice (or three times) in the lists stands for another symmetry image of it: the one closest to the other plane atoms, i.e. from the same molecule, that is not at the same place and not on a line with them. The log names it with its symmetry operator, e.g. `Atom 3: N1′ = symmetry image (y-1/4, x+1/4, -z+1/4), 2.00 Å from Cu1` (Cu1, N1, N1 gives the CuN₄ plane). For a particular image, pick it in the map with Cmd/Ctrl/Alt + click (with *Atoms: Molecule* all images around are visible).
 
 ## Scale factor

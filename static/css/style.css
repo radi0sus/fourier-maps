@@ -214,3 +214,7 @@ body.fsmode #touchbar{z-index:60}
 .mapcols label{display:inline-flex;align-items:center;gap:.35rem;cursor:pointer}
 .mapcols input[type=color]{width:30px;height:22px;padding:1px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);cursor:pointer}
 .mapcols button{padding:.25rem .7rem}
+
+/* small hint under the plane atom lists */
+#planeNote{margin:.4rem 0 0;font-size:.78rem;line-height:1.35;color:var(--mut)}
+select option:disabled{color:var(--mut)}
