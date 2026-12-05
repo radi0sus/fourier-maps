@@ -198,14 +198,17 @@ const mapRange=mp=>{let mn=1e9,mx=-1e9;for(const x of mp.g){if(x<mn)mn=x;if(x>mx
 // fade mask: blends the map towards the background away from the atoms shown (Atoms: In slab or Molecule).
 // Distance in 3D from each point of the section to the nearest of these atoms, on a coarse grid (every 4th map
 // point; the mask is smooth, the canvas scales it up). Full map within R0, faded by 'fade' beyond R1.
-const FADE_R0=1.6,FADE_R1=2.4;let fadeC=null,fadeKey='',fadeS=null;
+const FADE_R0=1.6,FADE_R1=2.4;let fadeC=null,fadeKey='',fadeS=null,fadePts=[];
+// fade factor of something drawn at (u, v, w) in the section frame: 1 near the atoms of the mask, 1 − fade far away
+const fadeAt=(u,v,w,fade)=>{let m=FADE_R1*FADE_R1;for(const p of fadePts){const d2=(u-p[0])**2+(v-p[1])**2+(w-p[2])**2;if(d2<m)m=d2;}
+  const t=Math.min(1,Math.max(0,(Math.sqrt(m)-FADE_R0)/(FADE_R1-FADE_R0)));return 1-fade*t*t*(3-2*t);};
 function fadeMask(mp,atoms,fade,bg){
   const mode=atomMode();if(!fade||mode==='none')return null;
   const sl=+$('slab').value||0.4,miss=window.simMissing||(()=>false),fr=last&&last[5];if(!fr)return null;
   let pts; // [u, v, w] of the atoms in the section frame
   if(mode==='mol'&&window.molAtoms){const M=molAtoms()||[];pts=M.map(a=>{const d=[0,1,2].map(i=>a.c[i]-fr.o[i]);return[dot(d,fr.e1),dot(d,fr.e2),dot(d,fr.n)];});}
   else pts=atoms.filter(a=>miss(a.lab)||Math.abs(a.dz)<sl).map(a=>[a.u,a.v,a.dz]);
-  pts=pts.filter(p=>Math.abs(p[2])<FADE_R1);
+  fadePts=pts;pts=pts.filter(p=>Math.abs(p[2])<FADE_R1);
   const k=4,gs=mp.gs*k,nu=Math.ceil((mp.nu-1)/k)+1,nv=Math.ceil((mp.nv-1)/k)+1;
   const key=SC.key+'|'+mode+'|'+sl+'|'+pts.length+'|'+(pts[0]||[]).map(x=>x.toFixed(3)).join();
   if(key!==fadeKey||!fadeS){fadeKey=key;fadeS=new Float32Array(nu*nv); // 0 near atoms … 1 far away
@@ -244,19 +247,20 @@ function draw(maps,cs,ext,atoms,type){
     ctx.drawImage(FM.c,0,0,FM.nu,FM.nv,ux(-mp.eu-q),vy(-mp.ev+(FM.nv-1)*FM.gs+q),FM.nu*FM.gs*S,FM.nv*FM.gs*S);}
   ctx.globalAlpha=1;ctx.setLineDash([]);ctx.font='13px system-ui';ctx.textAlign='center';ctx.strokeStyle=mut;ctx.lineWidth=2.5;
   const sl=+$('slab').value||0.4,miss=window.simMissing||(()=>false),at0=atomMode()!=='none'?atoms.filter(a=>miss(a.lab)||Math.abs(a.dz)<sl):[],at2=at0.filter(a=>!miss(a.lab));
+  const af=a=>FM?fadeAt(a.u,a.v,a.dz,fd):1; // atoms, bonds, labels and Q peaks of neighbours fade with the map
   if(window.orientDraw)orientDraw(ux,vy,fg,bg,mut); // molecule skeleton, picked atoms, pivot
   if(window.profileDraw)profileDraw(ux,vy,fg,bg,mut); // profile line
   for(let i=0;i<at2.length;i++)for(let j=i+1;j<at2.length;j++){const p=at2[i],q=at2[j];
-    if(bondOK(p,q)&&Math.hypot(p.c[0]-q.c[0],p.c[1]-q.c[1],p.c[2]-q.c[2])<(RAD[p.el]||1.4)+(RAD[q.el]||1.4)+0.4){ctx.beginPath();ctx.moveTo(ux(p.u),vy(p.v));ctx.lineTo(ux(q.u),vy(q.v));ctx.stroke();}}
+    if(bondOK(p,q)&&Math.hypot(p.c[0]-q.c[0],p.c[1]-q.c[1],p.c[2]-q.c[2])<(RAD[p.el]||1.4)+(RAD[q.el]||1.4)+0.4){ctx.beginPath();ctx.moveTo(ux(p.u),vy(p.v));ctx.lineTo(ux(q.u),vy(q.v));ctx.globalAlpha=Math.min(af(p),af(q));ctx.stroke();ctx.globalAlpha=1;}}
   if(qOver){ctx.save();ctx.strokeStyle=mut;ctx.fillStyle=mut;ctx.font='11px system-ui';ctx.lineWidth=1; // Q peaks: dashed line to atoms within 1.6 A, cross, name
-    for(const q of qOver){ctx.setLineDash([2,3]);for(const a of at2)if(Math.hypot(a.c[0]-q.c[0],a.c[1]-q.c[1],a.c[2]-q.c[2])<1.6){ctx.beginPath();ctx.moveTo(ux(q.u),vy(q.v));ctx.lineTo(ux(a.u),vy(a.v));ctx.stroke();}
+    for(const q of qOver){ctx.globalAlpha=af(q);ctx.setLineDash([2,3]);for(const a of at2)if(Math.hypot(a.c[0]-q.c[0],a.c[1]-q.c[1],a.c[2]-q.c[2])<1.6){ctx.beginPath();ctx.moveTo(ux(q.u),vy(q.v));ctx.lineTo(ux(a.u),vy(a.v));ctx.stroke();}
       ctx.setLineDash([]);ctx.lineWidth=2;const X=ux(q.u),Y=vy(q.v);ctx.beginPath();ctx.moveTo(X-5,Y-5);ctx.lineTo(X+5,Y+5);ctx.moveTo(X-5,Y+5);ctx.lineTo(X+5,Y-5);ctx.stroke();ctx.lineWidth=1;
       ctx.fillText(q.lab,X,Y+16);}
     ctx.restore();ctx.font='13px system-ui';ctx.textAlign='center';}
-  for(const a of at2){ctx.fillStyle=ATOM_COLOR[a.el]||'#a050c0';ctx.beginPath();ctx.arc(ux(a.u),vy(a.v),6,0,7);ctx.fill();
-    ctx.strokeStyle=bg;ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle=fg;ctx.fillText(a.el,ux(a.u),vy(a.v)-10);}
+  for(const a of at2){ctx.globalAlpha=af(a);ctx.fillStyle=ATOM_COLOR[a.el]||'#a050c0';ctx.beginPath();ctx.arc(ux(a.u),vy(a.v),6,0,7);ctx.fill();
+    ctx.strokeStyle=bg;ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle=fg;ctx.fillText(a.el,ux(a.u),vy(a.v)-10);}ctx.globalAlpha=1;
   if(window.simGhosts&&simGhosts()){ctx.save();ctx.setLineDash([3,3]);ctx.lineWidth=1.5;ctx.strokeStyle=mut;ctx.fillStyle=mut; // atoms that are not in the model yet
-    for(const a of at0)if(miss(a.lab)){const o=Math.abs(a.dz)>=sl;ctx.globalAlpha=o?.6:1;ctx.beginPath();ctx.arc(ux(a.u),vy(a.v),7,0,7);ctx.stroke(); // paler and with its height when it lies beside the plane
+    for(const a of at0)if(miss(a.lab)){const o=Math.abs(a.dz)>=sl;ctx.globalAlpha=(o?.6:1)*af(a);ctx.beginPath();ctx.arc(ux(a.u),vy(a.v),7,0,7);ctx.stroke(); // paler and with its height when it lies beside the plane
       ctx.fillText(a.el+(o?` ${a.dz>0?'+':'−'}${Math.abs(a.dz).toFixed(1)} Å`:''),ux(a.u),vy(a.v)-12);}ctx.restore();}
   const L=S;ctx.strokeStyle=fg;ctx.fillStyle=fg;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(20,H-24);ctx.lineTo(20+L,H-24);ctx.stroke();
   ctx.textAlign='left';ctx.fillText('1 Å',20,H-32);
@@ -264,15 +268,20 @@ function draw(maps,cs,ext,atoms,type){
     ctx.font='12px system-ui';const items=[];
     if(D)items.push([bw||shadeMp?fg:cP,[],'Fo−Fc +',1.4],[bw||shadeMp?fg:cN,[6,4],'Fo−Fc −',1.4]);if(B)items.push([bw?mut:cB,[],BNAME[maps.btype]||'density map',1.1]);
     const stepTxt=[D?`Fo−Fc step ${cs}`:'',B?`${BNAME[maps.btype]} step ${fs}`:''].filter(Boolean).join(' · ')+' e/Å³';
-    const iw=items.reduce((s,it)=>s+36+ctx.measureText(it[2]).width,0)-8,bw2=Math.max(iw,ctx.measureText(stepTxt).width,shadeMp?250:0)+20,bh=shadeMp?86:50,bx=W-bw2-16,by=H-bh-16;
+    const sg=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2); // lowest and highest value of the section, named as such so it is not read as the colour scale
+    const rngTxt='min / max in section: '+[D?`Fo−Fc ${sg(rD[0])} / ${sg(rD[1])}`:'',B?`${BNAME[maps.btype]} ${sg(rB[0])} / ${sg(rB[1])}`:''].filter(Boolean).join(' · ')+' e/Å³';
+    const csTxt=`Colour scale (${auto?'auto':'fixed'}), e/Å³`;
+    const iw=items.reduce((s,it)=>s+36+ctx.measureText(it[2]).width,0)-8,bw2=Math.max(iw,ctx.measureText(stepTxt).width,ctx.measureText(rngTxt).width,shadeMp?160:0)+20,bh=shadeMp?122:68,bx=W-bw2-16,by=H-bh-16;
     ctx.globalAlpha=.9;ctx.fillStyle=bg;ctx.fillRect(bx,by,bw2,bh);ctx.globalAlpha=1;ctx.strokeStyle=mut;ctx.lineWidth=1;ctx.strokeRect(bx,by,bw2,bh);ctx.textAlign='left';
     let x=bx+10;for(const[c,d,t,lw]of items){ctx.strokeStyle=c;ctx.lineWidth=lw+0.4;ctx.setLineDash(d);ctx.beginPath();ctx.moveTo(x,by+16);ctx.lineTo(x+22,by+16);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=fg;ctx.fillText(t,x+27,by+20);x+=36+ctx.measureText(t).width;}
-    ctx.fillStyle=mut;ctx.fillText(stepTxt,bx+10,by+40);
-    if(shadeMp){const g=ctx.createLinearGradient(bx+10,0,bx+150,0),b=hexRGB(bg),cp=hexRGB(D?cP:cB),cn=hexRGB(cN);
+    ctx.fillStyle=mut;ctx.fillText(stepTxt,bx+10,by+40);ctx.fillText(rngTxt,bx+10,by+58);
+    if(shadeMp){const g=ctx.createLinearGradient(bx+10,0,bx+150,0),b=hexRGB(bg),cp=hexRGB(D?cP:cB),cn=hexRGB(cN),y=by+68;
+      ctx.strokeStyle=mut;ctx.globalAlpha=.4;ctx.beginPath();ctx.moveTo(bx+10,y);ctx.lineTo(bx+bw2-10,y);ctx.stroke();ctx.globalAlpha=1; // separator: below it only the shading
+      ctx.fillStyle=fg;ctx.fillText(csTxt,bx+10,y+18);
       for(let k=0;k<=8;k++){const t=D?k/4-1:k/8,c=t>=0?cp:cn,a=Math.abs(t)**0.7;g.addColorStop(k/8,`rgb(${[0,1,2].map(i=>Math.round(b[i]+(c[i]-b[i])*a)).join()})`);}
-      ctx.fillStyle=g;ctx.fillRect(bx+10,by+52,140,10);ctx.strokeStyle=mut;ctx.strokeRect(bx+10,by+52,140,10);ctx.fillStyle=fg;
-      ctx.textAlign='left';ctx.fillText(D?'−'+vm.toFixed(2):'0',bx+10,by+78);if(D){ctx.textAlign='center';ctx.fillText('0',bx+80,by+78);}ctx.textAlign='right';ctx.fillText('+'+vm.toFixed(2),bx+150,by+78);
-      ctx.textAlign='left';ctx.fillStyle=mut;ctx.fillText(auto?'e/Å³ (auto)':'e/Å³ (fixed)',bx+158,by+62);}
+      ctx.fillStyle=g;ctx.fillRect(bx+10,y+26,140,10);ctx.strokeStyle=mut;ctx.strokeRect(bx+10,y+26,140,10);ctx.fillStyle=fg;
+      ctx.textAlign='left';ctx.fillText(D?'−'+vm.toFixed(2):'0',bx+10,y+50);if(D){ctx.textAlign='center';ctx.fillText('0',bx+80,y+50);}ctx.textAlign='right';ctx.fillText('+'+vm.toFixed(2),bx+150,y+50);
+      ctx.textAlign='left';}
   }
   const out=[];
   if(D)out.push(`Fo−Fc ${rD[0].toFixed(2)} … ${rD[1].toFixed(2)} e/Å³, step ${cs} (${bw?'solid +, dashed −':'green +, red − dashed'})`);
