@@ -80,6 +80,7 @@ function ui(){
   e.textContent=O.picks.length?`Picked ${O.picks.length}/3: ${O.picks.map(p=>p.lab).join(', ')}. Cmd/Ctrl/Alt + click the next atom.`:
     'Cmd / Ctrl / Alt + drag turns the section, + click picks three atoms for a new plane.';
 }
+window.molAtoms=()=>model&&O.base?molecule(O.base).atoms:null; // atoms of the molecule (Atoms: Molecule), for the fade mask in app.js
 window.orientReset=()=>{O.R=I3();O.custom=null;O.picks=[];O.msg='';O.mol=null;O.molKey='';O.base=null;if($('orInfo'))ui();};
 
 // ---- gestures ----

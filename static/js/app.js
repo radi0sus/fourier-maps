@@ -175,6 +175,12 @@ try{const o=JSON.parse(localStorage.getItem('mapColours')||'{}');for(const[k,v]o
 for(const[id,v]of Object.entries(MC))$(id).addEventListener('input',()=>{root.style.setProperty(v,$(id).value);mcSave();mcRedraw();});
 $('colReset').addEventListener('click',()=>{for(const v of Object.values(MC))root.style.removeProperty(v);try{localStorage.removeItem('mapColours');}catch(_){}mcSync();mcRedraw();});
 mcSync();{const mq=matchMedia('(prefers-color-scheme: dark)');if(mq.addEventListener)mq.addEventListener('change',mcSync);}
+// opacity of Fo − Fc + and −: with Link on, moving one slider moves the other by the same amount
+{let prev={opPos:100,opNeg:100};for(const[id,ot]of[['opPos','opNeg'],['opNeg','opPos']])$(id).addEventListener('input',()=>{
+  if($('opLink').checked){const d=+$(id).value-prev[id];$(ot).value=Math.min(100,Math.max(0,+$(ot).value+d));}
+  prev={opPos:+$('opPos').value,opNeg:+$('opNeg').value};syncOut();},true);}
+{const fadeEnable=()=>{const on=atomMode()!=='none';$('fade').disabled=!on;$('fadeBox').style.opacity=on?'':'.5';};
+  ['am0','am1','am2'].forEach(id=>$(id).addEventListener('change',fadeEnable));setTimeout(fadeEnable);}
 window.absMap=()=>$('showFo').checked&&$('type').value.endsWith('_abs'); // absolute density (with F000) only when such a density map is shown
 // colour scale of the shading: auto = max |ρ| of the section; fixed = a value per shaded map ('diff' or 'blue'),
 // log slider 0.01 … 100 e/Å³, kept across files, so maps of different refinement stages are coloured alike
@@ -186,31 +192,56 @@ $('csAuto').addEventListener('change',()=>{if(!$('csAuto').checked)CS.fix[csKey(
 const csEnable=()=>{const on=mapMode()==='shade';$('csat').disabled=!on;$('csAuto').disabled=!on;$('csatBox').style.opacity=on?'':'.5';};
 ['cm0','cm1','cm2'].forEach(id=>$(id).addEventListener('change',csEnable));
 window.mapMode=()=>(document.querySelector('input[name=cmode]:checked')||{value:'shade'}).value;csEnable();
-['a1','a2','a3','off','slab','zoom','gstep','cstep','fstep','type','showDiff','showFo','am0','am1','am2','showQ','showLegend','cm0','cm1','cm2'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
+['a1','a2','a3','off','slab','zoom','gstep','cstep','fstep','opPos','opNeg','opMap','fade','type','showDiff','showFo','am0','am1','am2','showQ','showLegend','cm0','cm1','cm2'].forEach(id=>['input','change'].forEach(e=>$(id).addEventListener(e,live)));
 $('dmin').addEventListener('input',()=>{clearTimeout(dTimer);dTimer=setTimeout(()=>{if(!model||!model.atoms.length)return;computeVolume();render();},150);});
 const mapRange=mp=>{let mn=1e9,mx=-1e9;for(const x of mp.g){if(x<mn)mn=x;if(x>mx)mx=x;}return[mn,mx];};
+// fade mask: blends the map towards the background away from the atoms shown (Atoms: In slab or Molecule).
+// Distance in 3D from each point of the section to the nearest of these atoms, on a coarse grid (every 4th map
+// point; the mask is smooth, the canvas scales it up). Full map within R0, faded by 'fade' beyond R1.
+const FADE_R0=1.6,FADE_R1=2.4;let fadeC=null,fadeKey='',fadeS=null;
+function fadeMask(mp,atoms,fade,bg){
+  const mode=atomMode();if(!fade||mode==='none')return null;
+  const sl=+$('slab').value||0.4,miss=window.simMissing||(()=>false),fr=last&&last[5];if(!fr)return null;
+  let pts; // [u, v, w] of the atoms in the section frame
+  if(mode==='mol'&&window.molAtoms){const M=molAtoms()||[];pts=M.map(a=>{const d=[0,1,2].map(i=>a.c[i]-fr.o[i]);return[dot(d,fr.e1),dot(d,fr.e2),dot(d,fr.n)];});}
+  else pts=atoms.filter(a=>miss(a.lab)||Math.abs(a.dz)<sl).map(a=>[a.u,a.v,a.dz]);
+  pts=pts.filter(p=>Math.abs(p[2])<FADE_R1);
+  const k=4,gs=mp.gs*k,nu=Math.ceil((mp.nu-1)/k)+1,nv=Math.ceil((mp.nv-1)/k)+1;
+  const key=SC.key+'|'+mode+'|'+sl+'|'+pts.length+'|'+(pts[0]||[]).map(x=>x.toFixed(3)).join();
+  if(key!==fadeKey||!fadeS){fadeKey=key;fadeS=new Float32Array(nu*nv); // 0 near atoms … 1 far away
+    for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const u=-mp.eu+i*gs,v=-mp.ev+j*gs;let m=FADE_R1*FADE_R1;
+      for(const p of pts){const du=u-p[0];if(du>FADE_R1||du<-FADE_R1)continue;const dv=v-p[1];if(dv>FADE_R1||dv<-FADE_R1)continue;const d2=du*du+dv*dv+p[2]*p[2];if(d2<m)m=d2;}
+      const t=Math.min(1,Math.max(0,(Math.sqrt(m)-FADE_R0)/(FADE_R1-FADE_R0)));fadeS[j*nu+i]=t*t*(3-2*t);}}
+  if(!fadeC||fadeC.width!==nu||fadeC.height!==nv){fadeC=document.createElement('canvas');fadeC.width=nu;fadeC.height=nv;}
+  const o=fadeC.getContext('2d'),im=o.createImageData(nu,nv),b=hexRGB(bg);
+  for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const p=((nv-1-j)*nu+i)*4;im.data[p]=b[0];im.data[p+1]=b[1];im.data[p+2]=b[2];im.data[p+3]=Math.round(255*fade*fadeS[j*nu+i]);}
+  o.putImageData(im,0,0);return{c:fadeC,nu,nv,gs};
+}
 function draw(maps,cs,ext,atoms,type){
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg'),bg=css.getPropertyValue('--bg'),mut=css.getPropertyValue('--mut');
   const cP=css.getPropertyValue('--map-pos').trim()||'#14953a',cN=css.getPropertyValue('--map-neg').trim()||'#d92d2d',cB=css.getPropertyValue('--map-fo').trim()||'#2563eb';
   const W=cv.width,H=cv.height,S=Math.min(W,H)/(2*ext),ux=u=>W/2+u*S,vy=v=>H/2-v*S; // S: px per Å, same along u and v
   ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-  const mode=mapMode(),bw=mode==='bw',D=maps.d,B=maps.b,fs=+$('fstep').value,rD=D?mapRange(D):null,rB=B?mapRange(B):null;
+  const mode=mapMode(),bw=mode==='bw',D=maps.d,B=maps.b,fs=+$('fstep').value,opP=(+$('opPos').value)/100,opN=(+$('opNeg').value)/100,opB=(+$('opMap').value)/100,rD=D?mapRange(D):null,rB=B?mapRange(B):null;
   const shadeMp=mode==='shade'?(D||B):null,auto=$('csAuto').checked||CS.fix[D?'diff':'blue']===undefined;
   let vm=0;if(shadeMp){if(auto){const r=D?rD:rB;vm=Math.max(Math.abs(r[0]),Math.abs(r[1]),1e-6);CS.last=vm;}else vm=CS.fix[D?'diff':'blue'];csSync(vm,auto);}
   if(shadeMp){ // shaded density below the lines
     const mp=shadeMp,n=mp.nu,nv=mp.nv;if(!offc||offc.width!==n||offc.height!==nv){offc=document.createElement('canvas');offc.width=n;offc.height=nv;}
-    const o=offc.getContext('2d'),im=o.createImageData(n,nv),b=hexRGB(bg),cp=hexRGB(D?cP:cB),cn=hexRGB(cN);
-    for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=mp.g[j*n+i]/vm,p=((nv-1-j)*n+i)*4,a=(t<0&&!D)?0:Math.min(1,Math.abs(t))**0.7,c=t>=0?cp:cn;
+    const o=offc.getContext('2d'),im=o.createImageData(n,nv),b=hexRGB(bg),cp=hexRGB(D?cP:cB),cn=hexRGB(cN),oP=D?opP:opB,oN=D?opN:opB; // opacity of the shaded map (+ and − separately for Fo − Fc)
+    for(let j=0;j<nv;j++)for(let i=0;i<n;i++){const t=mp.g[j*n+i]/vm,p=((nv-1-j)*n+i)*4,a=((t<0&&!D)?0:Math.min(1,Math.abs(t))**0.7)*(t>=0?oP:oN),c=t>=0?cp:cn;
       for(let k=0;k<3;k++)im.data[p+k]=b[k]+(c[k]-b[k])*a;im.data[p+3]=255;}
     o.putImageData(im,0,0);ctx.imageSmoothingEnabled=true;const q=mp.gs/2;ctx.drawImage(offc,0,0,n,nv,ux(-mp.eu-q),vy(mp.ev+q),n*mp.gs*S,nv*mp.gs*S);
   }
   const lines=(mp,step,k0,k1,specs)=>{ // specs: [buffer (0 = +, 1 = −), colour, dash, width]; the zero level is not drawn
     if(k1<k0)return;const segs=contourAll(mp.g,mp.nu,step,k0,k1,mp.nv),sx=i=>ux(-mp.eu+i*mp.gs),sy=j=>vy(-mp.ev+j*mp.gs);
-    for(const[t,c,dash,lw]of specs){const Sg=segs[t];if(!Sg.n)continue;ctx.strokeStyle=c;ctx.lineWidth=lw;ctx.setLineDash(dash);ctx.beginPath();
+    for(const[t,c,dash,lw,al]of specs){const Sg=segs[t];if(!Sg.n)continue;if(al!==undefined)ctx.globalAlpha=al;ctx.strokeStyle=c;ctx.lineWidth=lw;ctx.setLineDash(dash);ctx.beginPath();
       for(let q=0;q<Sg.n;q+=4){ctx.moveTo(sx(Sg.a[q]),sy(Sg.a[q+1]));ctx.lineTo(sx(Sg.a[q+2]),sy(Sg.a[q+3]));}ctx.stroke();}};
-  if(B)lines(B,fs,1,Math.min(Math.floor(rB[1]/fs),60),[[0,bw?mut:cB,[],1.1]]); // blue map first (below), positive levels only
-  if(D){const sh=!!shadeMp;ctx.globalAlpha=sh?0.6:1; // over its own green / red shading the difference lines are drawn dark
-    lines(D,cs,Math.max(Math.ceil(rD[0]/cs),-40),Math.min(Math.floor(rD[1]/cs),40),[[0,bw||sh?fg:cP,[],sh?1.2:1.4],[1,bw||sh?fg:cN,[6,4],sh?1.2:1.4]]);}
+  if(B){ctx.globalAlpha=opB;lines(B,fs,1,Math.min(Math.floor(rB[1]/fs),60),[[0,bw?mut:cB,[],1.1]]);} // density map first (below), positive levels only
+  if(D){const sh=!!shadeMp,f=sh?0.6:1; // over its own green / red shading the difference lines are drawn dark
+    lines(D,cs,Math.max(Math.ceil(rD[0]/cs),-40),Math.min(Math.floor(rD[1]/cs),40),[[0,bw||sh?fg:cP,[],sh?1.2:1.4,f*opP],[1,bw||sh?fg:cN,[6,4],sh?1.2:1.4,f*opN]]);}
+  const fd=(+$('fade').value)/100,FM=(D||B)?fadeMask(D||B,atoms,fd,bg):null;
+  if(FM){const mp=D||B,q=FM.gs/2;ctx.globalAlpha=1;ctx.imageSmoothingEnabled=true; // fade away from the atoms: background painted over the map
+    ctx.drawImage(FM.c,0,0,FM.nu,FM.nv,ux(-mp.eu-q),vy(-mp.ev+(FM.nv-1)*FM.gs+q),FM.nu*FM.gs*S,FM.nv*FM.gs*S);}
   ctx.globalAlpha=1;ctx.setLineDash([]);ctx.font='13px system-ui';ctx.textAlign='center';ctx.strokeStyle=mut;ctx.lineWidth=2.5;
   const sl=+$('slab').value||0.4,miss=window.simMissing||(()=>false),at0=atomMode()!=='none'?atoms.filter(a=>miss(a.lab)||Math.abs(a.dz)<sl):[],at2=at0.filter(a=>!miss(a.lab));
   if(window.orientDraw)orientDraw(ux,vy,fg,bg,mut); // molecule skeleton, picked atoms, pivot
@@ -246,6 +277,7 @@ function draw(maps,cs,ext,atoms,type){
   const out=[];
   if(D)out.push(`Fo−Fc ${rD[0].toFixed(2)} … ${rD[1].toFixed(2)} e/Å³, step ${cs} (${bw?'solid +, dashed −':'green +, red − dashed'})`);
   if(B)out.push(`${BNAME[maps.btype]} ${rB[0].toFixed(2)} … ${rB[1].toFixed(2)} e/Å³, step ${fs} (positive levels)`);
+  if(FM)out.push(`faded by ${Math.round(fd*100)} % beyond ${FADE_R1} Å from the atoms shown (${atomMode()==='mol'?'molecule':'in slab'})`);
   if(shadeMp)out.push(`shading: ${D?'Fo−Fc':BNAME[maps.btype]}, full colour at ±${csFmt(vm)} e/Å³ (${auto?'auto':'fixed'})`);
   return out.length?out.join('\n'):'no map shown (Fo − Fc and the density map are switched off)';
 }
